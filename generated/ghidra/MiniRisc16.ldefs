@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- MiniRisc16 v2.0 Ghidra Language Definition / Ghidra 语言注册定义 -->
+<!-- MiniRisc16 v2.0 Ghidra Language Definition (ASCII-only for Decompiler XML parser) -->
 <language_definitions>
   <language processor="MiniRisc16"
             endian="little"

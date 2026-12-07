@@ -203,8 +203,10 @@ def test_sleigh_and_xml_strict():
     """Suite 5/6: Strict Ghidra SLEIGH (.slaspec) & XML (.ldefs/.pspec/.cspec) linter.
     测试 5/6：严格校验 Ghidra SLEIGH 语法、define pcodeop 硬件原语及 XML 语言元数据。"""
     gdir = GEN / "ghidra"
+    for ext in ("slaspec", "ldefs", "pspec", "cspec"):
+        txt = (gdir / f"MiniRisc16.{ext}").read_text(encoding="utf-8")
+        assert txt.isascii(), f"MiniRisc16.{ext} MUST be pure ASCII for Ghidra SleighCompile & C++ Decompiler!"
     sla = (gdir / "MiniRisc16.slaspec").read_text(encoding="utf-8")
-    assert sla.isascii(), "MiniRisc16.slaspec MUST be pure ASCII (UTF-8 0x85 breaks Ghidra SleighCompile!)"
 
     # 1. Check define token block: (lo,hi) strictly lo <= hi and NO stray semicolons inside block
     m = re.search(r"define token \w+\(16\)\n(.*?)\n;", sla, re.S)

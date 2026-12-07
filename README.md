@@ -1,10 +1,11 @@
 # MiniRisc16 v2.0 — Secure-Element Cryptographic RISC-16 ISA & SSOT Reverse-Engineering Toolchain
 
-[English](README.md) | [简体中文](README_ZH.md)
+[English](README.md) | [简体中文](README_ZH.md) | [Changelog & Patch Notes](CHANGELOG.md)
 
 [![Python 3.8+](https://img.shields.io/badge/Python-3.8%2B-blue.svg)](#quick-start)
 [![ISA: 59 Crypto Ops](https://img.shields.io/badge/ISA-59%20Instructions%20(Crypto%20SE)-purple.svg)](#cryptographic-isa-architecture-59-instructions)
 [![Bit Collisions: 0/65536](https://img.shields.io/badge/Opcode%20Audit-0%2F65536%20Collisions-brightgreen.svg)](#verification--quality-gates)
+[![Verified: Ghidra 12.2 + IDA 9.5](https://img.shields.io/badge/Verified-Ghidra%2012.2%20%2B%20IDA%20Pro%209.5-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 **One YAML ISA specification (`isa_spec.yaml`) → automatically generates 4 synchronized backends: a zero-dependency Python Assembler / 2-Pass Disassembler, a Reference Cryptographic CPU Emulator (`risc16_vm.py`), a `SleighCompile`-compliant Ghidra Processor Module (with P-Code & 14 hardware crypto `pcodeop`s), and a self-contained IDAPython `processor_t` Module.**

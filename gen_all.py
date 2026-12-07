@@ -119,9 +119,9 @@ def gen_ghidra(spec, fields_by_name):
     gdir.mkdir(parents=True, exist_ok=True)
     name = spec["meta"]["name"]
 
-    # 1. Language Definition (.ldefs)
+    # 1. Language Definition (.ldefs) — strictly ASCII-only for Ghidra C++ Decompiler XML parser
     ldefs = f"""<?xml version="1.0" encoding="UTF-8"?>
-<!-- MiniRisc16 v{spec['meta']['version']} Ghidra Language Definition / Ghidra 语言注册定义 -->
+<!-- MiniRisc16 v{spec['meta']['version']} Ghidra Language Definition (ASCII-only for Decompiler XML parser) -->
 <language_definitions>
   <language processor="{name}"
             endian="{spec['meta']['endian']}"
@@ -136,15 +136,15 @@ def gen_ghidra(spec, fields_by_name):
   </language>
 </language_definitions>
 """
-    (gdir / f"{name}.ldefs").write_text(ldefs, encoding="utf-8")
+    (gdir / f"{name}.ldefs").write_text(ldefs, encoding="ascii")
 
-    # 2. Processor Spec (.pspec)
+    # 2. Processor Spec (.pspec) — strictly ASCII-only for Ghidra C++ Decompiler XML parser
     sym_lines = "\n".join(
         f'    <symbol name="{s["name"]}" address="ram:0x{s["addr"]:04x}"/>'
         for s in spec.get("default_symbols", [])
     )
     pspec = f"""<?xml version="1.0" encoding="UTF-8"?>
-<!-- MiniRisc16 Processor Spec: PC register & Security MMIO symbols / 处理器规格与默认符号 -->
+<!-- MiniRisc16 Processor Spec: PC register & Security MMIO symbols (ASCII-only) -->
 <processor_spec>
   <programcounter register="PC"/>
   <default_symbols>
@@ -152,11 +152,11 @@ def gen_ghidra(spec, fields_by_name):
   </default_symbols>
 </processor_spec>
 """
-    (gdir / f"{name}.pspec").write_text(pspec, encoding="utf-8")
+    (gdir / f"{name}.pspec").write_text(pspec, encoding="ascii")
 
-    # 3. Compiler Spec (.cspec)
+    # 3. Compiler Spec (.cspec) — strictly ASCII-only for Ghidra C++ Decompiler XML parser
     cspec = """<?xml version="1.0" encoding="UTF-8"?>
-<!-- MiniRisc16 Compiler ABI Spec: R0-R3 args, R0 return, SP stack, LR link / 编译器调用约定 -->
+<!-- MiniRisc16 Compiler ABI Spec: R0-R3 args, R0 return, SP stack, LR link (ASCII-only) -->
 <compiler_spec>
   <data_organization>
     <default_alignment value="2"/>
@@ -196,7 +196,7 @@ def gen_ghidra(spec, fields_by_name):
   </default_proto>
 </compiler_spec>
 """
-    (gdir / f"{name}.cspec").write_text(cspec, encoding="utf-8")
+    (gdir / f"{name}.cspec").write_text(cspec, encoding="ascii")
 
     # 4. SLEIGH Specification (.slaspec)
     # NOTE / 注意: Ghidra SleighCompile's ANTLR BaseLexer scans `#` comments byte-wise in

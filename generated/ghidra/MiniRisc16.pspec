@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- MiniRisc16 Processor Spec: PC register & Security MMIO symbols / 处理器规格与默认符号 -->
+<!-- MiniRisc16 Processor Spec: PC register & Security MMIO symbols (ASCII-only) -->
 <processor_spec>
   <programcounter register="PC"/>
   <default_symbols>

@@ -1,10 +1,11 @@
 # MiniRisc16 v2.0 — 面向芯片安全的自研 16 位密码 RISC 指令集与 SSOT 逆向工具链
 
-[English](README.md) | [简体中文](README_ZH.md)
+[English](README.md) | [简体中文](README_ZH.md) | [更新与补丁排错日志 (CHANGELOG)](CHANGELOG.md)
 
 [![Python 3.8+](https://img.shields.io/badge/Python-3.8%2B-blue.svg)](#快速开始)
 [![ISA: 59 Crypto Ops](https://img.shields.io/badge/ISA-59%20条芯片安全密码指令-purple.svg)](#芯片安全密码指令集架构59-条指令)
 [![Bit Collisions: 0/65536](https://img.shields.io/badge/Opcode%20Audit-0%2F65536%20冲突-brightgreen.svg)](#自动化验证与质量门禁)
+[![Verified: Ghidra 12.2 + IDA 9.5](https://img.shields.io/badge/真机实测-Ghidra%2012.2%20%2B%20IDA%20Pro%209.5-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 **一份 YAML 指令集规范（`isa_spec.yaml`）→ 自动同步生成四套后端：零依赖 Python 汇编器 / 两遍符号化反汇编器、参考密码 CPU 虚拟机（`risc16_vm.py`）、严格符合 `SleighCompile` 规范的 Ghidra 处理器模块（含 P-Code 与 14 个硬件密码 `pcodeop` 原语），以及单文件自包含的 IDAPython `processor_t` 模块。**
