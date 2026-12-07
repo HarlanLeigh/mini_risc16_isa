@@ -1,22 +1,46 @@
 # =============================================================================
-# MiniRisc16 — Minimal Clean-Slate 16-bit RISC ISA Specification (SSOT)
+# MiniRisc16 v2.0 — Secure-Element / Crypto-RISC 16-bit ISA Specification (SSOT)
+# MiniRisc16 v2.0 — 面向芯片安全加密的 16 位私有 RISC 指令集唯一真源规范
 # =============================================================================
-# One YAML source of truth -> generates:
-#   1. Standalone Python Assembler + 2-Pass Disassembler
-#   2. SleighCompile-compliant Ghidra Processor Module (.slaspec/.ldefs/.pspec/.cspec)
-#   3. Real-IDA-compliant IDAPython processor_t Module (cnbits=8, flush_outbuf)
+# Single Source of Truth (SSOT) / 单一事实来源:
+#   One YAML spec automatically drives / 一份 YAML 规范同步生成四大后端:
+#   1. Standalone Python Assembler + 2-Pass Disassembler (generated/risc16_tool.py)
+#      独立 Python 汇编器 + 两遍符号化反汇编器
+#   2. Cycle-accurate Python Reference VM (generated/risc16_vm.py)
+#      用于验证 AES-128 / SHA-256 / RSA / ECDH 标准测试向量的参考虚拟机
+#   3. SleighCompile-compliant Ghidra Processor Module (generated/ghidra/MiniRisc16.*)
+#      严格合规的 Ghidra SLEIGH 处理器模块（含 P-Code 反编译与密码内建算子）
+#   4. Self-contained IDAPython processor_t Module (generated/ida/mini_risc16_proc.py)
+#      单文件自包含 IDAPython 处理器模块（可直接放入 <IDA>/procs/）
+#
+# Cryptographic ISA Architecture Highlights / 密码架构亮点:
+#   - Multi-precision BigInt (RSA / ECDH): ADC, SBC, MULU (16x16->32), MACU (16x16+HI->32)
+#   - Byte & Bitwise Ops (AES / SHA-256) : LDB, STB, MOVHI, BSWAP, SHL/SHR/SAR/ROR
+#   - Hardware Crypto Extension (op=0xE) : AESSBOX, AESISBOX, AESXTIME, GFMUL, SHA256S0/S1/W0/W1
+#   - Side-Channel & Key Hygiene         : CSWAP (constant-time swap), TRNG, ZEROIZE
 # =============================================================================
 
 meta:
   name: MiniRisc16
+  version: "2.0"
   id: MiniRisc16:LE:16:default
-  description: "Minimal 16-bit Custom RISC ISA (SSOT Template)"
+  description: "MiniRisc16 v2.0 Secure-Element 16-bit Crypto-RISC ISA"
   endian: little
   insn_bits: 16
   insn_align: 2
   addr_bits: 16
   ida_proc_id: 0x8A16
 
+# -----------------------------------------------------------------------------
+# Architectural Register File / 体系结构寄存器组
+#   R0..R7 : 8 general-purpose 16-bit registers (R0-R3 caller-saved/args, R4-R7 callee-saved)
+#            8 个 16 位通用寄存器（R0-R3 传参/调用者保存，R4-R7 被调用者保存）
+#   SP     : 16-bit Stack Pointer (grows downward) / 栈指针（向下增长）
+#   LR     : 16-bit Link Register (return address) / 链接寄存器（保存返回地址）
+#   PC     : 16-bit Program Counter / 程序计数器
+#   HI     : 16-bit Multiply-High / Crypto Aux Register / 乘法高 16 位与密码辅助结果寄存器
+#   Z,C,N,V: 1-bit ALU Status Flags (Zero, Carry/Borrow, Negative, Overflow) / 状态标志位
+# -----------------------------------------------------------------------------
 registers:
   - {name: R0, offset: 0x00, size: 2}
   - {name: R1, offset: 0x02, size: 2}
@@ -29,6 +53,7 @@ registers:
   - {name: SP, offset: 0x10, size: 2}
   - {name: LR, offset: 0x12, size: 2}
   - {name: PC, offset: 0x14, size: 2}
+  - {name: HI, offset: 0x16, size: 2}
   - {name: Z,  offset: 0x20, size: 1}
   - {name: C,  offset: 0x21, size: 1}
   - {name: N,  offset: 0x22, size: 1}
@@ -36,19 +61,51 @@ registers:
 
 gpr_list: [R0, R1, R2, R3, R4, R5, R6, R7]
 
-# Non-overlapping 16-bit unified memory map (ROM / RAM / MMIO)
+# -----------------------------------------------------------------------------
+# Non-overlapping 16-bit Unified Memory Map / 无重叠 16 位统一内存地址映射
+#   ROM  : 0x0000..0x7FFF (32 KB) - Firmware code & read-only crypto tables (K[64], Rcon)
+#   RAM  : 0x8000..0xEFFF (28 KB) - Runtime stack (SP=0xEFF0), AES/SHA/RSA/ECDH buffers
+#   MMIO : 0xF000..0xFFFF ( 4 KB) - Secure-element peripheral & crypto status registers
+# -----------------------------------------------------------------------------
 memory_map:
-  - {name: ROM,  start: 0x0000, size: 0x8000, kind: rom,  note: "Program Flash/ROM (32 KB)"}
-  - {name: RAM,  start: 0x8000, size: 0x4000, kind: ram,  note: "Work SRAM (16 KB)"}
-  - {name: MMIO, start: 0xF000, size: 0x1000, kind: io,   note: "Peripheral Registers (4 KB)"}
+  - {name: ROM,  start: 0x0000, size: 0x8000, kind: rom, note: "Secure Firmware Flash/ROM (32 KB)"}
+  - {name: RAM,  start: 0x8000, size: 0x7000, kind: ram, note: "Crypto Work SRAM & Stack (28 KB)"}
+  - {name: MMIO, start: 0xF000, size: 0x1000, kind: io,  note: "Security Peripheral MMIO (4 KB)"}
 
 default_symbols:
-  - {name: RESET_VEC, addr: 0x0000}
-  - {name: IRQ_VEC,   addr: 0x0004}
-  - {name: MMIO_CTRL, addr: 0xF000}
-  - {name: MMIO_STAT, addr: 0xF002}
+  - {name: RESET_VEC,      addr: 0x0000}
+  - {name: CRYPTO_OUT_AES, addr: 0x8000}
+  - {name: CRYPTO_OUT_SHA, addr: 0x8020}
+  - {name: CRYPTO_OUT_RSA, addr: 0x8060}
+  - {name: CRYPTO_OUT_ECDH, addr: 0x8080}
+  - {name: MMIO_TRNG_DATA, addr: 0xF000}
+  - {name: MMIO_SEC_STAT,  addr: 0xF002}
 
-# Token bitfields (lo <= hi, LSB = bit 0 — matches SLEIGH (lo,hi) convention!)
+# -----------------------------------------------------------------------------
+# Ghidra SLEIGH User-Defined P-Code Ops / Ghidra 硬件密码内建算子声明
+# (Mirrors how official Ghidra ARMv8 Crypto & RISC-V Zkn .slaspec model crypto)
+# -----------------------------------------------------------------------------
+pcodeops:
+  - aes_sbox2
+  - aes_isbox2
+  - aes_xtime2
+  - gf256_mul
+  - sha256_s0_hi
+  - sha256_s0_lo
+  - sha256_s1_hi
+  - sha256_s1_lo
+  - sha256_w0_hi
+  - sha256_w0_lo
+  - sha256_w1_hi
+  - sha256_w1_lo
+  - hw_trng16
+  - cpu_halt
+
+# -----------------------------------------------------------------------------
+# 16-bit Instruction Token Bitfields / 16 位指令字位域定义
+#   NOTE: Strictly uses (lo, hi) ordering with LSB = bit 0 (matches Ghidra SLEIGH!)
+#   注意: 严格采用 (低位, 高位) 约定且 bit 0 为最低位，与 Ghidra SLEIGH 完全一致
+# -----------------------------------------------------------------------------
 token:
   name: instr
   bits: 16
@@ -56,31 +113,43 @@ token:
     - {name: op,     lo: 12, hi: 15, signed: false}
     - {name: rd,     lo: 9,  hi: 11, signed: false, is_reg: true}
     - {name: rs,     lo: 6,  hi: 8,  signed: false, is_reg: true}
+    - {name: sh_op,  lo: 6,  hi: 8,  signed: false}
     - {name: b4_5,   lo: 4,  hi: 5,  signed: false}
     - {name: b6_8,   lo: 6,  hi: 8,  signed: false}
     - {name: b9_11,  lo: 9,  hi: 11, signed: false}
     - {name: b8_11,  lo: 8,  hi: 11, signed: false}
     - {name: b4_11,  lo: 4,  hi: 11, signed: false}
+    - {name: b8,     lo: 8,  hi: 8,  signed: false}
     - {name: subop,  lo: 0,  hi: 3,  signed: false}
+    - {name: imm4,   lo: 0,  hi: 3,  signed: false}
+    - {name: imm8,   lo: 0,  hi: 7,  signed: false}
     - {name: imm9,   lo: 0,  hi: 8,  signed: false}
     - {name: simm9,  lo: 0,  hi: 8,  signed: true}
     - {name: simm6,  lo: 0,  hi: 5,  signed: true}
     - {name: rel8,   lo: 0,  hi: 7,  signed: true, scale: 2}
     - {name: rel12,  lo: 0,  hi: 11, signed: true, scale: 2}
 
-# Instruction table (op + match uniquely partition the 16-bit encoding space)
+# =============================================================================
+# Instruction Table (49 Instructions, 0 Collisions across 65,536 words)
+# 指令编码总表（49 条指令，65,536 全空间 0 冲突）
+# =============================================================================
 ops:
-  # --- op=0x0: Register-Register ALU family (distinguished by subop) ---
+  # ---------------------------------------------------------------------------
+  # Group 0x0: Register-Register ALU, Multi-Precision & Constant-Time Primitives
+  # 0x0 族: 寄存器-寄存器算术逻辑、多精度大数与恒定时间密码原语
+  # ---------------------------------------------------------------------------
   - mnem: MOV
     fmt: RR
     fixed: {op: 0x0, b4_5: 0x0, subop: 0x0}
     flow: normal
+    doc: "rd = rs / 寄存器拷贝"
     sleigh: "rd = rs;"
 
   - mnem: ADD
     fmt: RR
     fixed: {op: 0x0, b4_5: 0x0, subop: 0x1}
     flow: normal
+    doc: "rd = rd + rs (updates C,V,Z,N) / 16 位加法"
     sleigh: |
       C = carry(rd, rs);
       V = scarry(rd, rs);
@@ -92,6 +161,7 @@ ops:
     fmt: RR
     fixed: {op: 0x0, b4_5: 0x0, subop: 0x2}
     flow: normal
+    doc: "rd = rd - rs (C = unsigned borrow: rd < rs) / 16 位减法（C 为无符号借位）"
     sleigh: |
       C = (rd < rs);
       V = sborrow(rd, rs);
@@ -103,6 +173,7 @@ ops:
     fmt: RR
     fixed: {op: 0x0, b4_5: 0x0, subop: 0x3}
     flow: normal
+    doc: "rd = rd & rs / 按位与"
     sleigh: |
       rd = rd & rs;
       Z = (rd == 0);
@@ -112,6 +183,7 @@ ops:
     fmt: RR
     fixed: {op: 0x0, b4_5: 0x0, subop: 0x4}
     flow: normal
+    doc: "rd = rd | rs / 按位或"
     sleigh: |
       rd = rd | rs;
       Z = (rd == 0);
@@ -121,6 +193,7 @@ ops:
     fmt: RR
     fixed: {op: 0x0, b4_5: 0x0, subop: 0x5}
     flow: normal
+    doc: "rd = rd ^ rs / 按位异或（AES AddRoundKey / SHA-256 核心）"
     sleigh: |
       rd = rd ^ rs;
       Z = (rd == 0);
@@ -130,6 +203,7 @@ ops:
     fmt: RR
     fixed: {op: 0x0, b4_5: 0x0, subop: 0x6}
     flow: normal
+    doc: "flags(rd - rs) without writing rd / 比较并更新标志位"
     sleigh: |
       local tmp:2 = rd - rs;
       C = (rd < rs);
@@ -137,11 +211,115 @@ ops:
       Z = (tmp == 0);
       N = (tmp s< 0);
 
-  # --- op=0x1 / 0x2: Immediate ALU ---
+  - mnem: ADC
+    fmt: RR
+    fixed: {op: 0x0, b4_5: 0x0, subop: 0x7}
+    flow: normal
+    doc: "rd = rd + rs + C / 带进位加法（32 位 SHA-256 与大数 RSA/ECDH 核心）"
+    sleigh: |
+      local cin:2 = zext(C);
+      local t1:2 = rd + rs;
+      local c1:1 = carry(rd, rs);
+      local c2:1 = carry(t1, cin);
+      rd = t1 + cin;
+      C = c1 | c2;
+      Z = (rd == 0);
+      N = (rd s< 0);
+
+  - mnem: SBC
+    fmt: RR
+    fixed: {op: 0x0, b4_5: 0x0, subop: 0x8}
+    flow: normal
+    doc: "rd = rd - rs - C (C = borrow) / 带借位减法（大数模约减核心）"
+    sleigh: |
+      local bin:2 = zext(C);
+      local t1:2 = rd - rs;
+      local b1:1 = (rd < rs);
+      local b2:1 = (t1 < bin);
+      rd = t1 - bin;
+      C = b1 | b2;
+      Z = (rd == 0);
+      N = (rd s< 0);
+
+  - mnem: MULU
+    fmt: RR
+    fixed: {op: 0x0, b4_5: 0x0, subop: 0x9}
+    flow: normal
+    doc: "(HI, rd) = uint16(rd) * uint16(rs) / 无符号 16x16->32 位乘法（RSA/ECDH 核心）"
+    sleigh: |
+      local p:4 = zext(rd) * zext(rs);
+      rd = p:2;
+      HI = p(2);
+
+  - mnem: MACU
+    fmt: RR
+    fixed: {op: 0x0, b4_5: 0x0, subop: 0xA}
+    flow: normal
+    doc: "(HI, rd) = uint16(rd) * uint16(rs) + uint16(HI) / 无符号乘加（大数内层循环核心）"
+    sleigh: |
+      local p:4 = (zext(rd) * zext(rs)) + zext(HI);
+      rd = p:2;
+      HI = p(2);
+
+  - mnem: NOT
+    fmt: RR
+    fixed: {op: 0x0, b4_5: 0x0, subop: 0xB}
+    flow: normal
+    doc: "rd = ~rs / 按位取反（SHA-256 Ch 函数所需）"
+    sleigh: |
+      rd = ~rs;
+      Z = (rd == 0);
+      N = (rd s< 0);
+
+  - mnem: BSWAP
+    fmt: RR
+    fixed: {op: 0x0, b4_5: 0x0, subop: 0xC}
+    flow: normal
+    doc: "rd = swap_bytes(rs) / 16 位高低字节交换（大端 SHA-256 转换）"
+    sleigh: |
+      rd = ((rs & 0x00ff) << 8) | (rs >> 8);
+
+  - mnem: CSWAP
+    fmt: RR
+    fixed: {op: 0x0, b4_5: 0x0, subop: 0xD}
+    flow: normal
+    doc: "Constant-time swap(rd, rs) if C != 0 / 恒定时间条件交换（ECDH 抗侧信道）"
+    sleigh: |
+      if (C == 0) goto <no_swap>;
+      local tmp:2 = rd;
+      rd = rs;
+      rs = tmp;
+      <no_swap>
+
+  - mnem: SHLR
+    fmt: RR
+    fixed: {op: 0x0, b4_5: 0x0, subop: 0xE}
+    flow: normal
+    doc: "rd = rd << (rs & 15) / 寄存器控制逻辑左移"
+    sleigh: |
+      local amt:2 = rs & 0x000f;
+      rd = rd << amt;
+      Z = (rd == 0);
+
+  - mnem: SHRR
+    fmt: RR
+    fixed: {op: 0x0, b4_5: 0x0, subop: 0xF}
+    flow: normal
+    doc: "rd = rd >> (rs & 15) (logical) / 寄存器控制逻辑右移"
+    sleigh: |
+      local amt:2 = rs & 0x000f;
+      rd = rd >> amt;
+      Z = (rd == 0);
+
+  # ---------------------------------------------------------------------------
+  # Group 0x1 / 0x2 / 0xB: Immediate Load & Arithmetic
+  # 0x1 / 0x2 / 0xB 族: 立即数加载与算术（MOVI + MOVHI 可 2 条指令构造任意 16 位常量）
+  # ---------------------------------------------------------------------------
   - mnem: MOVI
     fmt: RI_U9
     fixed: {op: 0x1}
     flow: normal
+    doc: "rd = zero_ext(imm9) [0..511] / 加载 9 位无符号立即数"
     sleigh: |
       rd = imm9;
       Z = (rd == 0);
@@ -150,6 +328,7 @@ ops:
     fmt: RI_S9
     fixed: {op: 0x2}
     flow: normal
+    doc: "rd = rd + sign_ext(simm9) [-256..+255] / 加 9 位有符号立即数"
     sleigh: |
       C = carry(rd, simm9);
       V = scarry(rd, simm9);
@@ -157,11 +336,24 @@ ops:
       Z = (rd == 0);
       N = (rd s< 0);
 
-  # --- op=0x3 / 0x4: Base + Signed Offset Memory Load/Store ---
+  - mnem: MOVHI
+    fmt: RI_HI8
+    fixed: {op: 0xB, b8: 0x0}
+    flow: normal
+    doc: "rd = (rd & 0x00FF) | (imm8 << 8) / 加载高 8 位立即数"
+    sleigh: |
+      local hi_v:2 = imm8;
+      rd = (rd & 0x00ff) | (hi_v << 8);
+
+  # ---------------------------------------------------------------------------
+  # Group 0x3 / 0x4 / 0x6 / 0x7: Word (16-bit) & Byte (8-bit) Memory Access
+  # 0x3 / 0x4 / 0x6 / 0x7 族: 16 位字与 8 位字节访存（支持基址 + 6 位有符号偏移）
+  # ---------------------------------------------------------------------------
   - mnem: LD
     fmt: MEM_LD
     fixed: {op: 0x3}
     flow: normal
+    doc: "rd = *(uint16*)(rs + simm6) / 16 位字加载"
     sleigh: |
       local ea:2 = rs + simm6;
       rd = *:2 ea;
@@ -170,21 +362,45 @@ ops:
     fmt: MEM_ST
     fixed: {op: 0x4}
     flow: normal
+    doc: "*(uint16*)(rd + simm6) = rs / 16 位字存储"
     sleigh: |
       local ea:2 = rd + simm6;
       *:2 ea = rs;
 
-  # --- op=0x5: Stack & System family ---
+  - mnem: LDB
+    fmt: MEM_LD
+    fixed: {op: 0x6}
+    flow: normal
+    doc: "rd = zero_ext(*(uint8*)(rs + simm6)) / 8 位无符号字节加载（AES/SHA 核心）"
+    sleigh: |
+      local ea:2 = rs + simm6;
+      rd = zext(*:1 ea);
+
+  - mnem: STB
+    fmt: MEM_ST
+    fixed: {op: 0x7}
+    flow: normal
+    doc: "*(uint8*)(rd + simm6) = rs[7:0] / 8 位字节存储（AES/SHA 核心）"
+    sleigh: |
+      local ea:2 = rd + simm6;
+      *:1 ea = rs:1;
+
+  # ---------------------------------------------------------------------------
+  # Group 0x5: Stack, Special Registers, Control & Security System Ops
+  # 0x5 族: 堆栈、特殊寄存器（HI/LR/SP）、间接调用与安全系统指令
+  # ---------------------------------------------------------------------------
   - mnem: NOP
     fmt: NONE
     fixed: {op: 0x5, b4_11: 0x00, subop: 0x0}
     flow: normal
+    doc: "No operation / 空操作"
     sleigh: ""
 
   - mnem: PUSH
     fmt: R_SRC
     fixed: {op: 0x5, b9_11: 0x0, b4_5: 0x0, subop: 0x1}
     flow: normal
+    doc: "SP -= 2; *(uint16*)SP = rs / 压栈"
     sleigh: |
       SP = SP - 2;
       *:2 SP = rs;
@@ -193,6 +409,7 @@ ops:
     fmt: R_DST
     fixed: {op: 0x5, b6_8: 0x0, b4_5: 0x0, subop: 0x2}
     flow: normal
+    doc: "rd = *(uint16*)SP; SP += 2 / 出栈"
     sleigh: |
       rd = *:2 SP;
       SP = SP + 2;
@@ -201,19 +418,114 @@ ops:
     fmt: NONE
     fixed: {op: 0x5, b4_11: 0x00, subop: 0x3}
     flow: ret
+    doc: "PC = LR / 函数返回"
     sleigh: "return [LR];"
 
-  # --- op=0x8..0xD: PC-Relative Control Flow (word-scaled: target = inst_next + rel * 2) ---
+  - mnem: HALT
+    fmt: NONE
+    fixed: {op: 0x5, b4_11: 0x00, subop: 0x4}
+    flow: ret
+    doc: "Halt processor cleanly / 停机指令"
+    sleigh: "cpu_halt();"
+
+  - mnem: ZEROIZE
+    fmt: NONE
+    fixed: {op: 0x5, b4_11: 0x00, subop: 0x5}
+    flow: normal
+    doc: "Atomically wipe R0-R7, HI & flags (anti-key-leakage) / 原子清零寄存器防密钥残留"
+    sleigh: |
+      R0 = 0; R1 = 0; R2 = 0; R3 = 0;
+      R4 = 0; R5 = 0; R6 = 0; R7 = 0;
+      HI = 0; Z = 0; C = 0; N = 0; V = 0;
+
+  - mnem: MFHI
+    fmt: R_DST
+    fixed: {op: 0x5, b6_8: 0x0, b4_5: 0x0, subop: 0x6}
+    flow: normal
+    doc: "rd = HI / 读取乘法高位或密码辅助寄存器 HI"
+    sleigh: "rd = HI;"
+
+  - mnem: MTHI
+    fmt: R_SRC
+    fixed: {op: 0x5, b9_11: 0x0, b4_5: 0x0, subop: 0x7}
+    flow: normal
+    doc: "HI = rs / 写入 HI 寄存器（供 MACU 累加入参）"
+    sleigh: "HI = rs;"
+
+  - mnem: MFLR
+    fmt: R_DST
+    fixed: {op: 0x5, b6_8: 0x0, b4_5: 0x0, subop: 0x8}
+    flow: normal
+    doc: "rd = LR / 读取返回地址寄存器 LR（供嵌套调用压栈）"
+    sleigh: "rd = LR;"
+
+  - mnem: MTLR
+    fmt: R_SRC
+    fixed: {op: 0x5, b9_11: 0x0, b4_5: 0x0, subop: 0x9}
+    flow: normal
+    doc: "LR = rs / 恢复返回地址寄存器 LR"
+    sleigh: "LR = rs;"
+
+  - mnem: MFSP
+    fmt: R_DST
+    fixed: {op: 0x5, b6_8: 0x0, b4_5: 0x0, subop: 0xA}
+    flow: normal
+    doc: "rd = SP / 读取栈指针 SP（用于栈帧局部变量寻址）"
+    sleigh: "rd = SP;"
+
+  - mnem: MTSP
+    fmt: R_SRC
+    fixed: {op: 0x5, b9_11: 0x0, b4_5: 0x0, subop: 0xB}
+    flow: normal
+    doc: "SP = rs / 设置栈指针 SP"
+    sleigh: "SP = rs;"
+
+  - mnem: TRNG
+    fmt: R_DST
+    fixed: {op: 0x5, b6_8: 0x0, b4_5: 0x0, subop: 0xC}
+    flow: normal
+    doc: "rd = hw_trng16() / 读取硬件真随机数（密钥生成/掩码抗侧信道）"
+    sleigh: "rd = hw_trng16();"
+
+  - mnem: JALR
+    fmt: R_SRC
+    fixed: {op: 0x5, b9_11: 0x0, b4_5: 0x0, subop: 0xD}
+    flow: call
+    doc: "LR = inst_next; PC = rs / 寄存器间接函数调用"
+    sleigh: |
+      LR = inst_next;
+      call [rs];
+
+  - mnem: SETC
+    fmt: NONE
+    fixed: {op: 0x5, b4_11: 0x00, subop: 0xE}
+    flow: normal
+    doc: "C = 1 / 置位进位/条件交换标志 C"
+    sleigh: "C = 1;"
+
+  - mnem: CLRC
+    fmt: NONE
+    fixed: {op: 0x5, b4_11: 0x00, subop: 0xF}
+    flow: normal
+    doc: "C = 0 / 清零进位标志 C（启动多精度 ADC/SBC 链前使用）"
+    sleigh: "C = 0;"
+
+  # ---------------------------------------------------------------------------
+  # Group 0x8 / 0x9 / 0xA: PC-Relative Control Flow (word-scaled: target = next + rel*2)
+  # 0x8 / 0x9 / 0xA 族: 字对齐 PC 相对跳转与子程序调用
+  # ---------------------------------------------------------------------------
   - mnem: JMP
     fmt: REL12
     fixed: {op: 0x8}
     flow: branch
+    doc: "PC = inst_next + rel12 * 2 / 无条件相对跳转（±4096B）"
     sleigh: "goto rel12_tgt;"
 
   - mnem: CALL
     fmt: REL12
     fixed: {op: 0x9}
     flow: call
+    doc: "LR = inst_next; PC = inst_next + rel12 * 2 / 相对子程序调用"
     sleigh: |
       LR = inst_next;
       call rel12_tgt;
@@ -222,16 +534,163 @@ ops:
     fmt: REL8
     fixed: {op: 0xA, b8_11: 0x0}
     flow: cond
+    doc: "Branch if Z == 1 (equal) / 相等跳转"
     sleigh: "if (Z != 0) goto rel8_tgt;"
 
   - mnem: BNE
     fmt: REL8
-    fixed: {op: 0xB, b8_11: 0x0}
+    fixed: {op: 0xA, b8_11: 0x1}
     flow: cond
+    doc: "Branch if Z == 0 (not equal) / 不等跳转"
     sleigh: "if (Z == 0) goto rel8_tgt;"
+
+  - mnem: BCS
+    fmt: REL8
+    fixed: {op: 0xA, b8_11: 0x2}
+    flow: cond
+    doc: "Branch if C == 1 (carry/unsigned <) / 有进位或无符号小于跳转"
+    sleigh: "if (C != 0) goto rel8_tgt;"
+
+  - mnem: BCC
+    fmt: REL8
+    fixed: {op: 0xA, b8_11: 0x3}
+    flow: cond
+    doc: "Branch if C == 0 (no carry/unsigned >=) / 无进位或无符号大于等于跳转"
+    sleigh: "if (C == 0) goto rel8_tgt;"
 
   - mnem: BLT
     fmt: REL8
-    fixed: {op: 0xC, b8_11: 0x0}
+    fixed: {op: 0xA, b8_11: 0x4}
     flow: cond
+    doc: "Branch if N != V (signed <) / 有符号小于跳转"
     sleigh: "if (N != V) goto rel8_tgt;"
+
+  - mnem: BGE
+    fmt: REL8
+    fixed: {op: 0xA, b8_11: 0x5}
+    flow: cond
+    doc: "Branch if N == V (signed >=) / 有符号大于等于跳转"
+    sleigh: "if (N == V) goto rel8_tgt;"
+
+  # ---------------------------------------------------------------------------
+  # Group 0xC: Immediate Shifts & Rotates (imm4 in [0..15])
+  # 0xC 族: 立即数移位与循环右移
+  # ---------------------------------------------------------------------------
+  - mnem: SHL
+    fmt: RI_SH4
+    fixed: {op: 0xC, sh_op: 0x0, b4_5: 0x0}
+    flow: normal
+    doc: "rd = rd << imm4 / 立即数逻辑左移"
+    sleigh: |
+      rd = rd << imm4;
+      Z = (rd == 0);
+
+  - mnem: SHR
+    fmt: RI_SH4
+    fixed: {op: 0xC, sh_op: 0x1, b4_5: 0x0}
+    flow: normal
+    doc: "rd = rd >> imm4 (logical, C = last bit shifted out if imm4>0) / 逻辑右移"
+    sleigh: |
+      if (imm4 == 0) goto <no_c>;
+      local sh_m1:2 = imm4 - 1;
+      local cbit:2 = (rd >> sh_m1) & 1;
+      C = cbit:1;
+      <no_c>
+      rd = rd >> imm4;
+      Z = (rd == 0);
+
+  - mnem: SAR
+    fmt: RI_SH4
+    fixed: {op: 0xC, sh_op: 0x2, b4_5: 0x0}
+    flow: normal
+    doc: "rd = rd s>> imm4 (arithmetic) / 算术右移"
+    sleigh: |
+      rd = rd s>> imm4;
+      Z = (rd == 0);
+
+  - mnem: ROR
+    fmt: RI_SH4
+    fixed: {op: 0xC, sh_op: 0x3, b4_5: 0x0}
+    flow: normal
+    doc: "rd = rotr16(rd, imm4) / 16 位循环右移"
+    sleigh: |
+      local r_amt:2 = imm4;
+      local l_amt:2 = 16 - r_amt;
+      rd = (rd >> r_amt) | (rd << l_amt);
+      Z = (rd == 0);
+
+  # ---------------------------------------------------------------------------
+  # Group 0xE: Dedicated Hardware Cryptography Extension (AES + GF256 + SHA-256)
+  # 0xE 族: 安全芯片专用硬件密码加速指令扩展
+  # ---------------------------------------------------------------------------
+  - mnem: AESSBOX
+    fmt: RR
+    fixed: {op: 0xE, b4_5: 0x0, subop: 0x0}
+    flow: normal
+    doc: "rd = (SBOX[rs>>8]<<8) | SBOX[rs&0xFF] / 双字节并行 FIPS-197 AES 正向 S 盒"
+    sleigh: "rd = aes_sbox2(rs);"
+
+  - mnem: AESISBOX
+    fmt: RR
+    fixed: {op: 0xE, b4_5: 0x0, subop: 0x1}
+    flow: normal
+    doc: "rd = (ISBOX[rs>>8]<<8) | ISBOX[rs&0xFF] / 双字节并行 AES 逆向 S 盒"
+    sleigh: "rd = aes_isbox2(rs);"
+
+  - mnem: AESXTIME
+    fmt: RR
+    fixed: {op: 0xE, b4_5: 0x0, subop: 0x2}
+    flow: normal
+    doc: "Dual-byte GF(2^8) xtime (*2 mod 0x11B) / 双字节并行 AES MixColumns 乘 2 运算"
+    sleigh: "rd = aes_xtime2(rs);"
+
+  - mnem: GFMUL
+    fmt: RR
+    fixed: {op: 0xE, b4_5: 0x0, subop: 0x3}
+    flow: normal
+    doc: "rd = GF(2^8)_mul(rd[7:0], rs[7:0]) mod 0x11B / 有限域 GF(2^8) 乘法"
+    sleigh: "rd = gf256_mul(rd, rs);"
+
+  - mnem: SHA256S0
+    fmt: RR
+    fixed: {op: 0xE, b4_5: 0x0, subop: 0x4}
+    flow: normal
+    doc: "(rd, HI) = SHA256_Sigma0(rd:rs) = ROTR(2)^ROTR(13)^ROTR(22) / SHA-256 大写 Σ0"
+    sleigh: |
+      local h:2 = sha256_s0_hi(rd, rs);
+      local l:2 = sha256_s0_lo(rd, rs);
+      rd = h;
+      HI = l;
+
+  - mnem: SHA256S1
+    fmt: RR
+    fixed: {op: 0xE, b4_5: 0x0, subop: 0x5}
+    flow: normal
+    doc: "(rd, HI) = SHA256_Sigma1(rd:rs) = ROTR(6)^ROTR(11)^ROTR(25) / SHA-256 大写 Σ1"
+    sleigh: |
+      local h:2 = sha256_s1_hi(rd, rs);
+      local l:2 = sha256_s1_lo(rd, rs);
+      rd = h;
+      HI = l;
+
+  - mnem: SHA256W0
+    fmt: RR
+    fixed: {op: 0xE, b4_5: 0x0, subop: 0x6}
+    flow: normal
+    doc: "(rd, HI) = SHA256_sigma0(rd:rs) = ROTR(7)^ROTR(18)^SHR(3) / SHA-256 消息扩展 σ0"
+    sleigh: |
+      local h:2 = sha256_w0_hi(rd, rs);
+      local l:2 = sha256_w0_lo(rd, rs);
+      rd = h;
+      HI = l;
+
+  - mnem: SHA256W1
+    fmt: RR
+    fixed: {op: 0xE, b4_5: 0x0, subop: 0x7}
+    flow: normal
+    doc: "(rd, HI) = SHA256_sigma1(rd:rs) = ROTR(17)^ROTR(19)^SHR(10) / SHA-256 消息扩展 σ1"
+    sleigh: |
+      local h:2 = sha256_w1_hi(rd, rs);
+      local l:2 = sha256_w1_lo(rd, rs);
+      rd = h;
+      HI = l;

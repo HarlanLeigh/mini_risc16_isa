@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- MiniRisc16 Processor Spec: PC register & Security MMIO symbols / 处理器规格与默认符号 -->
 <processor_spec>
   <programcounter register="PC"/>
   <default_symbols>
     <symbol name="RESET_VEC" address="ram:0x0000"/>
-    <symbol name="IRQ_VEC" address="ram:0x0004"/>
-    <symbol name="MMIO_CTRL" address="ram:0xf000"/>
-    <symbol name="MMIO_STAT" address="ram:0xf002"/>
+    <symbol name="CRYPTO_OUT_AES" address="ram:0x8000"/>
+    <symbol name="CRYPTO_OUT_SHA" address="ram:0x8020"/>
+    <symbol name="CRYPTO_OUT_RSA" address="ram:0x8060"/>
+    <symbol name="CRYPTO_OUT_ECDH" address="ram:0x8080"/>
+    <symbol name="MMIO_TRNG_DATA" address="ram:0xf000"/>
+    <symbol name="MMIO_SEC_STAT" address="ram:0xf002"/>
   </default_symbols>
 </processor_spec>

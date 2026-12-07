@@ -1,14 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- MiniRisc16 v2.0 Ghidra Language Definition / Ghidra 语言注册定义 -->
 <language_definitions>
   <language processor="MiniRisc16"
             endian="little"
             size="16"
             variant="default"
-            version="1.0"
+            version="2.0"
             slafile="MiniRisc16.sla"
             processorspec="MiniRisc16.pspec"
             id="MiniRisc16:LE:16:default">
-    <description>Minimal 16-bit Custom RISC ISA (SSOT Template)</description>
+    <description>MiniRisc16 v2.0 Secure-Element 16-bit Crypto-RISC ISA</description>
     <compiler name="default" spec="MiniRisc16.cspec" id="default"/>
   </language>
 </language_definitions>

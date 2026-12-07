@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- MiniRisc16 Compiler ABI Spec: R0-R3 args, R0 return, SP stack, LR link / 编译器调用约定 -->
 <compiler_spec>
   <data_organization>
     <default_alignment value="2"/>
