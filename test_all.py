@@ -204,6 +204,7 @@ def test_sleigh_and_xml_strict():
     测试 5/6：严格校验 Ghidra SLEIGH 语法、define pcodeop 硬件原语及 XML 语言元数据。"""
     gdir = GEN / "ghidra"
     sla = (gdir / "MiniRisc16.slaspec").read_text(encoding="utf-8")
+    assert sla.isascii(), "MiniRisc16.slaspec MUST be pure ASCII (UTF-8 0x85 breaks Ghidra SleighCompile!)"
 
     # 1. Check define token block: (lo,hi) strictly lo <= hi and NO stray semicolons inside block
     m = re.search(r"define token \w+\(16\)\n(.*?)\n;", sla, re.S)

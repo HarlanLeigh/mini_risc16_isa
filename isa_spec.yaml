@@ -591,12 +591,13 @@ ops:
     flow: normal
     doc: "rd = rd >> imm4 (logical, C = last bit shifted out if imm4>0) / 逻辑右移"
     sleigh: |
-      if (imm4 == 0) goto <no_c>;
-      local sh_m1:2 = imm4 - 1;
+      local amt:2 = imm4;
+      if (amt == 0) goto <no_c>;
+      local sh_m1:2 = amt - 1;
       local cbit:2 = (rd >> sh_m1) & 1;
       C = cbit:1;
       <no_c>
-      rd = rd >> imm4;
+      rd = rd >> amt;
       Z = (rd == 0);
 
   - mnem: SAR
