@@ -83,7 +83,8 @@ mini_risc16_isa/
 ├── test_all.py                      # 6-suite automated verification & crypto vector test harness
 ├── requirements.txt                 # PyYAML (used only by gen_all.py)
 ├── examples/
-│   └── crypto_suite.asm             # Full AES-128 + SHA-256 + RSA-62 + ECDH assembly firmware
+│   ├── crypto_suite.asm             # Full AES-128 + SHA-256 + RSA-62 + ECDH assembly firmware
+│   └── crypto_suite_ref.c           # 1:1 executable C99 reference (for C <-> ASM <-> Ghidra Decompiler study)
 ├── generated/
 │   ├── risc16_tool.py               # Standalone Python Assembler + 2-Pass Disassembler
 │   ├── risc16_vm.py                 # Reference Cryptographic CPU Emulator

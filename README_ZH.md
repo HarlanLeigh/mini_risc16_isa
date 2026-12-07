@@ -83,7 +83,8 @@ mini_risc16_isa/
 ├── test_all.py                      # 6 套件端到端自动化验证与密码标准向量测试脚本
 ├── requirements.txt                 # 仅 gen_all.py 构建期依赖 PyYAML
 ├── examples/
-│   └── crypto_suite.asm             # 完整 AES-128 + SHA-256 + RSA-62 + ECDH 汇编固件源码
+│   ├── crypto_suite.asm             # 完整 AES-128 + SHA-256 + RSA-62 + ECDH 汇编固件源码
+│   └── crypto_suite_ref.c           # 1:1 可编译运行纯 C 参考源码（用于纯 C ↔ 汇编 ↔ Ghidra 伪 C 三方对照）
 ├── generated/
 │   ├── risc16_tool.py               # 独立 Python 汇编器 + 两遍符号化反汇编器
 │   ├── risc16_vm.py                 # 参考密码 CPU 虚拟机（支持执行与追踪全部 59 条指令）

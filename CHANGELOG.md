@@ -9,6 +9,9 @@ All notable changes, real-machine compatibility patches, and root-cause analyses
 
 > **Summary / 概述**: End-to-end live verification on **Ghidra 12.2 PUBLIC** (both `SleighCompile` and C++ `decompile.exe` pseudocode decompilation) and **IDA Professional 9.5 (Python 3.14.4)** surfaced three subtle real-world toolchain pitfalls. All three root causes have been permanently fixed in the SSOT generator (`gen_all.py`) and guarded by automated regression checks in `test_all.py`.
 
+### Added / 新增教学参考
+- **1:1 Executable Pure C99 Reference (`examples/crypto_suite_ref.c`)**: Complete bilingual C99 equivalent of `examples/crypto_suite.asm` (covering all 14 functions `main`/`aes128_test`/`sha256_test`/`bn_*`/`rsa62_test`/`ecdh_*` annotated with exact Ghidra `FUN_XXXX` & IDA `sub_XXXX` addresses) for side-by-side **Pure C ↔ MiniRisc16 ASM ↔ Ghidra Decompiled C** reverse-engineering study.
+
 ### Fixed / 补丁修复与根因定位
 
 1. **Ghidra 12.2 C++ Decompiler (`decompile.exe`) Registration Failure (`error: syntax error`)**
