@@ -278,6 +278,9 @@ def test_ida_proc_strict(demo_bin: bytes, code_end: int):
 
     proc = P.PROCESSOR_ENTRY()
     assert proc.cnbits == 8 and proc.dnbits == 8, "Must be byte-addressed for ea+2 / size=2!"
+    assert "a_seg" in proc.assembler and proc.assembler["a_seg"], "IDA 9.x requires assembler['a_seg']!"
+    for cb in ("ev_ana_insn", "ev_emu_insn", "ev_out_insn", "ev_out_operand"):
+        assert hasattr(proc, cb), f"IDA 9.x requires callback {cb}!"
     assert len(proc.instruc) == len(T.OPS) + 1, f"IDA instruc table size {len(proc.instruc)} != {len(T.OPS) + 1}"
     assert proc.instruc[proc.itype_JMP]["feature"]  & ida_idp.CF_STOP, "JMP must set CF_STOP!"
     assert proc.instruc[proc.itype_RET]["feature"]  & ida_idp.CF_STOP, "RET must set CF_STOP!"
@@ -287,7 +290,7 @@ def test_ida_proc_strict(demo_bin: bytes, code_end: int):
 
     class MockOp:
         def __init__(self):
-            self.type = self.reg = self.value = self.addr = self.dtype = 0
+            self.type = self.reg = self.value = self.addr = self.dtype = self.specflag1 = 0
 
     class MockInsn:
         def __init__(self, ea, mem):

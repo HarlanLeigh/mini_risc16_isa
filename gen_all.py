@@ -1018,6 +1018,7 @@ class MiniRisc16Processor(ida_idp.processor_t):
         "flag": ida_idp.ASH_HEXF3 | ida_idp.ASD_DECF0 | ida_idp.ASO_OCTF1 | ida_idp.ASB_BINF3,
         "uflag": 0,
         "name": "MiniRisc16 Crypto Assembler",
+        "header": ["; MiniRisc16 v2.0 Secure-Element Crypto-RISC ISA"],
         "origin": ".org",
         "end": ".end",
         "cmnt": ";",
@@ -1027,7 +1028,11 @@ class MiniRisc16Processor(ida_idp.processor_t):
         "a_ascii": ".ascii",
         "a_byte": ".byte",
         "a_word": ".word",
+        "a_dword": ".dword",
+        "a_qword": ".qword",
         "a_bss": ".space %s",
+        "a_equ": ".equ",
+        "a_seg": "seg",
         "a_curip": ".",
         "a_public": "",
         "a_weak": "",
@@ -1044,6 +1049,7 @@ class MiniRisc16Processor(ida_idp.processor_t):
         "a_shl": "<<",
         "a_shr": ">>",
         "a_sizeof_fmt": "size %s",
+        "flag2": 0,
     }}
 
     def __init__(self):
@@ -1058,9 +1064,9 @@ class MiniRisc16Processor(ida_idp.processor_t):
                 setattr(self, "itype_" + ent["name"], i)
         self.icode_return = _ITYPE_BY_MNEM.get("RET", 0)
 
-    def notify_ana(self, insn):
+    def ev_ana_insn(self, insn):
         """Phase 1 (Analyze): decode 16-bit word -> populate insn.itype & operands.
-        阶段一（解码）：读取 16 位指令字，填充助记符编号与操作数。"""
+        阶段一（解码）：读取 16 位指令字，填充助记符编号与操作数（兼容 IDA 7.x/8.x/9.x）。"""
         if insn.ea & 1:
             return 0
         word = insn.get_next_word()
@@ -1076,6 +1082,7 @@ class MiniRisc16Processor(ida_idp.processor_t):
         insn.auxpref = _FLOW_MAP[matched["flow"]]
         for opnd in (insn.Op1, insn.Op2, insn.Op3):
             opnd.type = ida_ua.o_void
+            opnd.specflag1 = 0
 
         fmt = matched["fmt"]
         mnem = matched["mnem"]
@@ -1092,21 +1099,22 @@ class MiniRisc16Processor(ida_idp.processor_t):
             insn.Op2.type, insn.Op2.reg, insn.Op2.dtype = ida_ua.o_reg, _REG_IDX[_GPRS[vals["rs"]]], ida_ua.dt_word
         elif fmt == "RI_U9":
             insn.Op1.type, insn.Op1.reg, insn.Op1.dtype = ida_ua.o_reg, _REG_IDX[_GPRS[vals["rd"]]], ida_ua.dt_word
-            insn.Op2.type, insn.Op2.value, insn.Op2.dtype = ida_ua.o_imm, vals["imm9"], ida_ua.dt_word
+            insn.Op2.type, insn.Op2.value, insn.Op2.dtype = ida_ua.o_imm, vals["imm9"] & 0xFFFF, ida_ua.dt_word
         elif fmt == "RI_S9":
             insn.Op1.type, insn.Op1.reg, insn.Op1.dtype = ida_ua.o_reg, _REG_IDX[_GPRS[vals["rd"]]], ida_ua.dt_word
-            insn.Op2.type, insn.Op2.value, insn.Op2.dtype = ida_ua.o_imm, vals["simm9"], ida_ua.dt_word
+            insn.Op2.type, insn.Op2.value, insn.Op2.dtype = ida_ua.o_imm, vals["simm9"] & 0xFFFF, ida_ua.dt_word
+            insn.Op2.specflag1 = 1  # Mark signed immediate for OOF_SIGNED / 标记有符号立即数
         elif fmt == "RI_HI8":
             insn.Op1.type, insn.Op1.reg, insn.Op1.dtype = ida_ua.o_reg, _REG_IDX[_GPRS[vals["rd"]]], ida_ua.dt_word
-            insn.Op2.type, insn.Op2.value, insn.Op2.dtype = ida_ua.o_imm, vals["imm8"], ida_ua.dt_byte
+            insn.Op2.type, insn.Op2.value, insn.Op2.dtype = ida_ua.o_imm, vals["imm8"] & 0xFF, ida_ua.dt_byte
         elif fmt == "RI_SH4":
             insn.Op1.type, insn.Op1.reg, insn.Op1.dtype = ida_ua.o_reg, _REG_IDX[_GPRS[vals["rd"]]], ida_ua.dt_word
-            insn.Op2.type, insn.Op2.value, insn.Op2.dtype = ida_ua.o_imm, vals["imm4"], ida_ua.dt_byte
+            insn.Op2.type, insn.Op2.value, insn.Op2.dtype = ida_ua.o_imm, vals["imm4"] & 0xF, ida_ua.dt_byte
         elif fmt == "MEM_LD":
             insn.Op1.type, insn.Op1.reg, insn.Op1.dtype = ida_ua.o_reg, _REG_IDX[_GPRS[vals["rd"]]], ida_ua.dt_word
-            insn.Op2.type, insn.Op2.reg, insn.Op2.addr, insn.Op2.dtype = ida_ua.o_displ, _REG_IDX[_GPRS[vals["rs"]]], vals["simm6"], mem_dt
+            insn.Op2.type, insn.Op2.reg, insn.Op2.addr, insn.Op2.dtype = ida_ua.o_displ, _REG_IDX[_GPRS[vals["rs"]]], vals["simm6"] & 0xFFFF, mem_dt
         elif fmt == "MEM_ST":
-            insn.Op1.type, insn.Op1.reg, insn.Op1.addr, insn.Op1.dtype = ida_ua.o_displ, _REG_IDX[_GPRS[vals["rd"]]], vals["simm6"], mem_dt
+            insn.Op1.type, insn.Op1.reg, insn.Op1.addr, insn.Op1.dtype = ida_ua.o_displ, _REG_IDX[_GPRS[vals["rd"]]], vals["simm6"] & 0xFFFF, mem_dt
             insn.Op2.type, insn.Op2.reg, insn.Op2.dtype = ida_ua.o_reg, _REG_IDX[_GPRS[vals["rs"]]], ida_ua.dt_word
         elif fmt == "R_SRC":
             insn.Op1.type, insn.Op1.reg, insn.Op1.dtype = ida_ua.o_reg, _REG_IDX[_GPRS[vals["rs"]]], ida_ua.dt_word
@@ -1119,7 +1127,7 @@ class MiniRisc16Processor(ida_idp.processor_t):
             insn.Op1.dtype = ida_ua.dt_word
         return insn.size
 
-    def notify_emu(self, insn):
+    def ev_emu_insn(self, insn):
         """Phase 2 (Emulate): emit code cross-references & control-flow edges.
         阶段二（建图）：向 IDA 内核添加跳转/调用/顺序执行交叉引用，构建 CFG。"""
         flow = insn.auxpref & 0xFF
@@ -1128,40 +1136,50 @@ class MiniRisc16Processor(ida_idp.processor_t):
             insn.add_cref(insn.Op1.addr, 0, ftype)
         if flow not in (FLOW_BRANCH, FLOW_RET):
             insn.add_cref(insn.ea + insn.size, 0, ida_xref.fl_F)
-        return 1
+        return True
 
-    def notify_out_operand(self, ctx, op):
+    def ev_out_operand(self, ctx, op):
         """Phase 3a: render one operand / 阶段三a：渲染单个操作数。"""
         if op.type == ida_ua.o_reg:
             ctx.out_register(self.reg_names[op.reg])
         elif op.type == ida_ua.o_imm:
             ctx.out_symbol("#")
-            ctx.out_value(op, ida_ua.OOFW_IMM | ida_ua.OOF_SIGNED)
+            flags = ida_ua.OOFW_IMM | (ida_ua.OOF_SIGNED if op.specflag1 else 0)
+            ctx.out_value(op, flags)
         elif op.type == ida_ua.o_near:
             if not ctx.out_name_expr(op, op.addr, ida_idaapi.BADADDR):
                 ctx.out_line(f"0x{{op.addr:04X}}")
         elif op.type == ida_ua.o_displ:
             ctx.out_symbol("[")
             ctx.out_register(self.reg_names[op.reg])
-            if op.addr != 0:
-                ctx.out_symbol("+" if op.addr > 0 else "-")
-                ctx.out_line(str(abs(op.addr)))
+            off = op.addr & 0xFFFF
+            if off & 0x8000:
+                off -= 0x10000
+            if off != 0:
+                ctx.out_symbol("+" if off > 0 else "-")
+                ctx.out_line(str(abs(off)))
             ctx.out_symbol("]")
         else:
             return False
         return True
 
-    def notify_out_insn(self, ctx):
+    def ev_out_insn(self, ctx):
         """Phase 3b: render full instruction line & flush buffer / 阶段三b：输出整行并刷新缓冲。"""
         ctx.out_mnemonic()
         if ctx.insn.Op1.type != ida_ua.o_void:
-            ctx.out_char(" ")
             ctx.out_one_operand(0)
         if ctx.insn.Op2.type != ida_ua.o_void:
             ctx.out_symbol(",")
             ctx.out_char(" ")
             ctx.out_one_operand(1)
         ctx.flush_outbuf()
+        return True
+
+    # IDA 7.x / 8.x backward-compatible callback aliases / 兼容旧版 IDA 回调别名
+    notify_ana = ev_ana_insn
+    notify_emu = ev_emu_insn
+    notify_out_operand = ev_out_operand
+    notify_out_insn = ev_out_insn
 
 
 def PROCESSOR_ENTRY():
