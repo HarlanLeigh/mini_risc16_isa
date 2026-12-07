@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+*.sla
+*.idb
+*.i64
+*.til
+*.nam
+*.id0
+*.id1
+*.id2
+.vscode/
+.idea/
+.DS_Store

@@ -1,0 +1,237 @@
+# =============================================================================
+# MiniRisc16 — Minimal Clean-Slate 16-bit RISC ISA Specification (SSOT)
+# =============================================================================
+# One YAML source of truth -> generates:
+#   1. Standalone Python Assembler + 2-Pass Disassembler
+#   2. SleighCompile-compliant Ghidra Processor Module (.slaspec/.ldefs/.pspec/.cspec)
+#   3. Real-IDA-compliant IDAPython processor_t Module (cnbits=8, flush_outbuf)
+# =============================================================================
+
+meta:
+  name: MiniRisc16
+  id: MiniRisc16:LE:16:default
+  description: "Minimal 16-bit Custom RISC ISA (SSOT Template)"
+  endian: little
+  insn_bits: 16
+  insn_align: 2
+  addr_bits: 16
+  ida_proc_id: 0x8A16
+
+registers:
+  - {name: R0, offset: 0x00, size: 2}
+  - {name: R1, offset: 0x02, size: 2}
+  - {name: R2, offset: 0x04, size: 2}
+  - {name: R3, offset: 0x06, size: 2}
+  - {name: R4, offset: 0x08, size: 2}
+  - {name: R5, offset: 0x0A, size: 2}
+  - {name: R6, offset: 0x0C, size: 2}
+  - {name: R7, offset: 0x0E, size: 2}
+  - {name: SP, offset: 0x10, size: 2}
+  - {name: LR, offset: 0x12, size: 2}
+  - {name: PC, offset: 0x14, size: 2}
+  - {name: Z,  offset: 0x20, size: 1}
+  - {name: C,  offset: 0x21, size: 1}
+  - {name: N,  offset: 0x22, size: 1}
+  - {name: V,  offset: 0x23, size: 1}
+
+gpr_list: [R0, R1, R2, R3, R4, R5, R6, R7]
+
+# Non-overlapping 16-bit unified memory map (ROM / RAM / MMIO)
+memory_map:
+  - {name: ROM,  start: 0x0000, size: 0x8000, kind: rom,  note: "Program Flash/ROM (32 KB)"}
+  - {name: RAM,  start: 0x8000, size: 0x4000, kind: ram,  note: "Work SRAM (16 KB)"}
+  - {name: MMIO, start: 0xF000, size: 0x1000, kind: io,   note: "Peripheral Registers (4 KB)"}
+
+default_symbols:
+  - {name: RESET_VEC, addr: 0x0000}
+  - {name: IRQ_VEC,   addr: 0x0004}
+  - {name: MMIO_CTRL, addr: 0xF000}
+  - {name: MMIO_STAT, addr: 0xF002}
+
+# Token bitfields (lo <= hi, LSB = bit 0 — matches SLEIGH (lo,hi) convention!)
+token:
+  name: instr
+  bits: 16
+  fields:
+    - {name: op,     lo: 12, hi: 15, signed: false}
+    - {name: rd,     lo: 9,  hi: 11, signed: false, is_reg: true}
+    - {name: rs,     lo: 6,  hi: 8,  signed: false, is_reg: true}
+    - {name: b4_5,   lo: 4,  hi: 5,  signed: false}
+    - {name: b6_8,   lo: 6,  hi: 8,  signed: false}
+    - {name: b9_11,  lo: 9,  hi: 11, signed: false}
+    - {name: b8_11,  lo: 8,  hi: 11, signed: false}
+    - {name: b4_11,  lo: 4,  hi: 11, signed: false}
+    - {name: subop,  lo: 0,  hi: 3,  signed: false}
+    - {name: imm9,   lo: 0,  hi: 8,  signed: false}
+    - {name: simm9,  lo: 0,  hi: 8,  signed: true}
+    - {name: simm6,  lo: 0,  hi: 5,  signed: true}
+    - {name: rel8,   lo: 0,  hi: 7,  signed: true, scale: 2}
+    - {name: rel12,  lo: 0,  hi: 11, signed: true, scale: 2}
+
+# Instruction table (op + match uniquely partition the 16-bit encoding space)
+ops:
+  # --- op=0x0: Register-Register ALU family (distinguished by subop) ---
+  - mnem: MOV
+    fmt: RR
+    fixed: {op: 0x0, b4_5: 0x0, subop: 0x0}
+    flow: normal
+    sleigh: "rd = rs;"
+
+  - mnem: ADD
+    fmt: RR
+    fixed: {op: 0x0, b4_5: 0x0, subop: 0x1}
+    flow: normal
+    sleigh: |
+      C = carry(rd, rs);
+      V = scarry(rd, rs);
+      rd = rd + rs;
+      Z = (rd == 0);
+      N = (rd s< 0);
+
+  - mnem: SUB
+    fmt: RR
+    fixed: {op: 0x0, b4_5: 0x0, subop: 0x2}
+    flow: normal
+    sleigh: |
+      C = (rd < rs);
+      V = sborrow(rd, rs);
+      rd = rd - rs;
+      Z = (rd == 0);
+      N = (rd s< 0);
+
+  - mnem: AND
+    fmt: RR
+    fixed: {op: 0x0, b4_5: 0x0, subop: 0x3}
+    flow: normal
+    sleigh: |
+      rd = rd & rs;
+      Z = (rd == 0);
+      N = (rd s< 0);
+
+  - mnem: OR
+    fmt: RR
+    fixed: {op: 0x0, b4_5: 0x0, subop: 0x4}
+    flow: normal
+    sleigh: |
+      rd = rd | rs;
+      Z = (rd == 0);
+      N = (rd s< 0);
+
+  - mnem: XOR
+    fmt: RR
+    fixed: {op: 0x0, b4_5: 0x0, subop: 0x5}
+    flow: normal
+    sleigh: |
+      rd = rd ^ rs;
+      Z = (rd == 0);
+      N = (rd s< 0);
+
+  - mnem: CMP
+    fmt: RR
+    fixed: {op: 0x0, b4_5: 0x0, subop: 0x6}
+    flow: normal
+    sleigh: |
+      local tmp:2 = rd - rs;
+      C = (rd < rs);
+      V = sborrow(rd, rs);
+      Z = (tmp == 0);
+      N = (tmp s< 0);
+
+  # --- op=0x1 / 0x2: Immediate ALU ---
+  - mnem: MOVI
+    fmt: RI_U9
+    fixed: {op: 0x1}
+    flow: normal
+    sleigh: |
+      rd = imm9;
+      Z = (rd == 0);
+
+  - mnem: ADDI
+    fmt: RI_S9
+    fixed: {op: 0x2}
+    flow: normal
+    sleigh: |
+      C = carry(rd, simm9);
+      V = scarry(rd, simm9);
+      rd = rd + simm9;
+      Z = (rd == 0);
+      N = (rd s< 0);
+
+  # --- op=0x3 / 0x4: Base + Signed Offset Memory Load/Store ---
+  - mnem: LD
+    fmt: MEM_LD
+    fixed: {op: 0x3}
+    flow: normal
+    sleigh: |
+      local ea:2 = rs + simm6;
+      rd = *:2 ea;
+
+  - mnem: ST
+    fmt: MEM_ST
+    fixed: {op: 0x4}
+    flow: normal
+    sleigh: |
+      local ea:2 = rd + simm6;
+      *:2 ea = rs;
+
+  # --- op=0x5: Stack & System family ---
+  - mnem: NOP
+    fmt: NONE
+    fixed: {op: 0x5, b4_11: 0x00, subop: 0x0}
+    flow: normal
+    sleigh: ""
+
+  - mnem: PUSH
+    fmt: R_SRC
+    fixed: {op: 0x5, b9_11: 0x0, b4_5: 0x0, subop: 0x1}
+    flow: normal
+    sleigh: |
+      SP = SP - 2;
+      *:2 SP = rs;
+
+  - mnem: POP
+    fmt: R_DST
+    fixed: {op: 0x5, b6_8: 0x0, b4_5: 0x0, subop: 0x2}
+    flow: normal
+    sleigh: |
+      rd = *:2 SP;
+      SP = SP + 2;
+
+  - mnem: RET
+    fmt: NONE
+    fixed: {op: 0x5, b4_11: 0x00, subop: 0x3}
+    flow: ret
+    sleigh: "return [LR];"
+
+  # --- op=0x8..0xD: PC-Relative Control Flow (word-scaled: target = inst_next + rel * 2) ---
+  - mnem: JMP
+    fmt: REL12
+    fixed: {op: 0x8}
+    flow: branch
+    sleigh: "goto rel12_tgt;"
+
+  - mnem: CALL
+    fmt: REL12
+    fixed: {op: 0x9}
+    flow: call
+    sleigh: |
+      LR = inst_next;
+      call rel12_tgt;
+
+  - mnem: BEQ
+    fmt: REL8
+    fixed: {op: 0xA, b8_11: 0x0}
+    flow: cond
+    sleigh: "if (Z != 0) goto rel8_tgt;"
+
+  - mnem: BNE
+    fmt: REL8
+    fixed: {op: 0xB, b8_11: 0x0}
+    flow: cond
+    sleigh: "if (Z == 0) goto rel8_tgt;"
+
+  - mnem: BLT
+    fmt: REL8
+    fixed: {op: 0xC, b8_11: 0x0}
+    flow: cond
+    sleigh: "if (N != V) goto rel8_tgt;"

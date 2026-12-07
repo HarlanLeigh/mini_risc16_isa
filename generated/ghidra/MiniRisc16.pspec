@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<processor_spec>
+  <programcounter register="PC"/>
+  <default_symbols>
+    <symbol name="RESET_VEC" address="ram:0x0000"/>
+    <symbol name="IRQ_VEC" address="ram:0x0004"/>
+    <symbol name="MMIO_CTRL" address="ram:0xf000"/>
+    <symbol name="MMIO_STAT" address="ram:0xf002"/>
+  </default_symbols>
+</processor_spec>
