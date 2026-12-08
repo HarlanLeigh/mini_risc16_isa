@@ -11,6 +11,7 @@ All notable changes, real-machine compatibility patches, and root-cause analyses
 
 ### Added / 新增教学参考
 - **1:1 Executable Pure C99 Reference (`examples/crypto_suite_ref.c`)**: Complete bilingual C99 equivalent of `examples/crypto_suite.asm` (covering all 14 functions `main`/`aes128_test`/`sha256_test`/`bn_*`/`rsa62_test`/`ecdh_*` annotated with exact Ghidra `FUN_XXXX` & IDA `sub_XXXX` addresses) for side-by-side **Pure C ↔ MiniRisc16 ASM ↔ Ghidra Decompiled C** reverse-engineering study.
+- **Standalone Chinese ISA & Machine-Code Reference Manual (`docs/ISA_MANUAL_ZH.md`)**: Complete lookup manual covering registers & ABI (`MFLR`/`MTLR`, single-reg `PUSH`/`POP`), 64 KB memory map, 12 bitfield formats, all 59 instructions with exact 16-bit binary patterns, `mask/match`, little-endian machine-code examples, and hands-on manual decoding walkthroughs.
 
 ### Fixed / 补丁修复与根因定位
 

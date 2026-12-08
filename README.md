@@ -1,6 +1,6 @@
 # MiniRisc16 v2.0 — Secure-Element Cryptographic RISC-16 ISA & SSOT Reverse-Engineering Toolchain
 
-[English](README.md) | [简体中文](README_ZH.md) | [Changelog & Patch Notes](CHANGELOG.md)
+[English](README.md) | [简体中文](README_ZH.md) | [ISA & Machine-Code Manual (ZH)](docs/ISA_MANUAL_ZH.md) | [Changelog & Patch Notes](CHANGELOG.md)
 
 [![Python 3.8+](https://img.shields.io/badge/Python-3.8%2B-blue.svg)](#quick-start)
 [![ISA: 59 Crypto Ops](https://img.shields.io/badge/ISA-59%20Instructions%20(Crypto%20SE)-purple.svg)](#cryptographic-isa-architecture-59-instructions)
@@ -82,6 +82,8 @@ mini_risc16_isa/
 ├── gen_all.py                       # 65,536-word auditor + 4-backend code generator
 ├── test_all.py                      # 6-suite automated verification & crypto vector test harness
 ├── requirements.txt                 # PyYAML (used only by gen_all.py)
+├── docs/
+│   └── ISA_MANUAL_ZH.md             # Standalone Chinese ISA & machine-code reference manual
 ├── examples/
 │   ├── crypto_suite.asm             # Full AES-128 + SHA-256 + RSA-62 + ECDH assembly firmware
 │   └── crypto_suite_ref.c           # 1:1 executable C99 reference (for C <-> ASM <-> Ghidra Decompiler study)

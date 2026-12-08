@@ -1,6 +1,6 @@
 # MiniRisc16 v2.0 — 面向芯片安全的自研 16 位密码 RISC 指令集与 SSOT 逆向工具链
 
-[English](README.md) | [简体中文](README_ZH.md) | [更新与补丁排错日志 (CHANGELOG)](CHANGELOG.md)
+[English](README.md) | [简体中文](README_ZH.md) | [指令集与机器码中文手册](docs/ISA_MANUAL_ZH.md) | [更新与补丁排错日志 (CHANGELOG)](CHANGELOG.md)
 
 [![Python 3.8+](https://img.shields.io/badge/Python-3.8%2B-blue.svg)](#快速开始)
 [![ISA: 59 Crypto Ops](https://img.shields.io/badge/ISA-59%20条芯片安全密码指令-purple.svg)](#芯片安全密码指令集架构59-条指令)
@@ -82,6 +82,8 @@ mini_risc16_isa/
 ├── gen_all.py                       # 65,536 全空间位掩码审计器 + 四后端代码生成器
 ├── test_all.py                      # 6 套件端到端自动化验证与密码标准向量测试脚本
 ├── requirements.txt                 # 仅 gen_all.py 构建期依赖 PyYAML
+├── docs/
+│   └── ISA_MANUAL_ZH.md             # 独立中文指令集与机器码速查手册（全 59 条指令）
 ├── examples/
 │   ├── crypto_suite.asm             # 完整 AES-128 + SHA-256 + RSA-62 + ECDH 汇编固件源码
 │   └── crypto_suite_ref.c           # 1:1 可编译运行纯 C 参考源码（用于纯 C ↔ 汇编 ↔ Ghidra 伪 C 三方对照）
