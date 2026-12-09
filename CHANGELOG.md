@@ -5,6 +5,32 @@ All notable changes, real-machine compatibility patches, and root-cause analyses
 
 ---
 
+## [v2.0.2] - 2026-12-10 — Engineering Rigor, Alignment Hardening & SRAM Key Scrubbing
+
+> **Summary / 概述**: Addressed every code, boundary, and technical-precision finding from an independent static engineering review — hardening assembler/disassembler alignment rules, adding explicit SRAM & stack key scrubbing (`sram_scrub`) to the demo firmware, and aligning all terminology, versioning, and security scope statements with strict engineering rigor.
+
+### Added / 新增功能与防护
+- **Assembler `.align N` & 2-Byte Alignment Enforcement (`gen_all.py` → `generated/risc16_tool.py`)**:
+  - Added `.align N` directive (zero-pads until `pc % N == 0`).
+  - Emitting any instruction, `LI`, or `.word` at an unaligned odd address now explicitly raises `ValueError` instead of silently producing misaligned bytecode.
+- **Lossless Odd Trailing-Byte Disassembly (`disassemble_2pass`)**:
+  - Odd-length binaries now explicitly emit the final byte as `.byte 0xXX` instead of silently dropping it, preserving bit-exact round-trip behavior.
+- **Explicit SRAM & Stack Frame Scrubbing (`examples/crypto_suite.asm` → `sram_scrub @ 0x091C`, `examples/crypto_suite_ref.c`)**:
+  - Added leaf routine `sram_scrub` before `ZEROIZE` to zeroize all 1,152 bytes of secret crypto workspaces (`0x8100..0x857F`: AES `RK[0..10]`, SHA-256 `W`/state, BigInt/ECDH ladder) plus 112 bytes of call stack frames (`0xEF80..0xEFEF`), demonstrating proper two-layer (memory + register) key hygiene.
+- **Expanded Automated Regression Guards (`test_all.py`)**:
+  - Added tests for odd-address rejection, `.align 2`, odd trailing-byte round-trip, and post-execution zero verification of all 1,264 scrubbed SRAM + stack bytes.
+
+### Fixed & Clarified / 修正与口径校准
+- **Instruction Count Comment (`isa_spec.yaml`)**: Corrected stale header comment from `49 Instructions` to `59 Instructions` (distinguishing 59 ISA ops from 49/59 opcodes exercised by `demo.bin`).
+- **VM Positioning (`isa_spec.yaml`, `gen_all.py`, `README*`)**: Corrected `"Cycle-accurate"` / `"cycle-counting"` wording to **Instruction-Level Functional Reference VM** (counts executed instructions, not hardware clock cycles).
+- **Security & Cryptographic Scope (`README.md`, `README_ZH.md`, `docs/ISA_MANUAL_ZH.md`, `examples/*`)**:
+  - Added upfront **Scope & Security Boundaries** statement explicitly clarifying educational/prototyping positioning (not production crypto or certified secure-element silicon).
+  - Corrected imprecise `"Curve25519-isomorphic"` phrasing to **"61-bit Montgomery toy curve over $p=2^{61}-1$ sharing Curve25519's equation form (not standard X25519)"** and labeled `RSA-62` as a scaled-down multi-limb demo.
+  - Explicitly documented that VM `TRNG` is a seeded PRNG stub, `CSWAP` models functional branchless semantics (not physical side-channel proof), and `ZEROIZE` clears registers/flags only.
+- **Versioning & Test Boundary Clarity**: Distinguished **ISA Spec `2.0`** (encoding/ABI) from **Toolchain Release `v2.0.2`**, and separated offline static/mock checks in `test_all.py` from live Ghidra 12.2 / IDA Pro 9.5 verification records.
+
+---
+
 ## [v2.0.1] - 2026-12-08 — Real-Machine Ghidra 12.2 Decompiler & IDA Pro 9.5 Compatibility Patch
 
 > **Summary / 概述**: End-to-end live verification on **Ghidra 12.2 PUBLIC** (both `SleighCompile` and C++ `decompile.exe` pseudocode decompilation) and **IDA Professional 9.5 (Python 3.14.4)** surfaced three subtle real-world toolchain pitfalls. All three root causes have been permanently fixed in the SSOT generator (`gen_all.py`) and guarded by automated regression checks in `test_all.py`.

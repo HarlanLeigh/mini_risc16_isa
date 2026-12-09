@@ -11,21 +11,27 @@
  *     2. Hand-Written MiniRisc16   (`examples/crypto_suite.asm`)
  *     3. Ghidra 12.2 Decompiled C  (`generated/demo.bin` -> `FUN_001a`, `FUN_0184`, ...)
  *
- * Function Address Cross-Reference (Ghidra FUN_XXXX / IDA sub_XXXX):
- *   0x0000 : main()            -> Initializes stack, runs all 4 crypto suites, TRNG, ZEROIZE, HALT
- *   0x001A : aes128_test()     -> FIPS-197 AES-128 Key Expansion + 10-round encryption
- *   0x0184 : sha256_test()     -> FIPS 180-4 SHA-256 ("abc") 64-round schedule & compression
- *   0x0328 : bn_copy()         -> 4-limb (64-bit) BigInt copy
- *   0x033A : bn_add_mod()      -> 4-limb modular addition
- *   0x039A : bn_sub_mod()      -> 4-limb modular subtraction
- *   0x03E6 : bn_mul_raw()      -> 4x4 schoolbook multiply using hardware MACU -> 128-bit product
- *   0x0452 : bn_mul_mod()      -> General 128-bit restoring modular reduction (for arbitrary RSA n)
- *   0x04F0 : bn_mul_mod_p61()  -> Fast Mersenne prime (2^61 - 1) folding modular multiply (for ECDH)
- *   0x05A4 : bn_modexp()       -> Binary square-and-multiply modexp via JALR indirect callback
- *   0x063C : rsa62_test()      -> RSA-62 encrypt & decrypt round-trip
- *   0x0674 : bn_cswap4()       -> Constant-time branchless 4-limb conditional swap (CSWAP)
- *   0x06A0 : ecdh_scalarmul()  -> RFC 7748 X-only Montgomery Ladder + Fermat inversion
- *   0x08D8 : ecdh_test()       -> Full Alice <-> Bob ECDH key exchange
+ * Function Address Cross-Reference (Ghidra FUN_XXXX / IDA sub_XXXX, demo.bin v2.0.2):
+ *   0x0000 : main()            -> Initializes stack, runs all 4 crypto demos, TRNG, sram_scrub, ZEROIZE, HALT
+ *   0x001C : aes128_test()     -> FIPS-197 AES-128 Key Expansion + 10-round encryption
+ *   0x0186 : sha256_test()     -> FIPS 180-4 SHA-256 ("abc") 64-round schedule & compression
+ *   0x032A : bn_copy()         -> 4-limb (64-bit) BigInt copy
+ *   0x033C : bn_add_mod()      -> 4-limb modular addition
+ *   0x039C : bn_sub_mod()      -> 4-limb modular subtraction
+ *   0x03E8 : bn_mul_raw()      -> 4x4 schoolbook multiply using hardware MACU -> 128-bit product
+ *   0x0454 : bn_mul_mod()      -> General 128-bit restoring modular reduction (for RSA-62 demo)
+ *   0x04F2 : bn_mul_mod_p61()  -> Fast Mersenne prime (2^61 - 1) folding modular multiply (for 61-bit ECDH demo)
+ *   0x05A6 : bn_modexp()       -> Binary square-and-multiply modexp via JALR indirect callback
+ *   0x063E : rsa62_test()      -> RSA-62 scaled-down educational encrypt & decrypt round-trip
+ *   0x0676 : bn_cswap4()       -> Architectural branchless 4-limb conditional swap (CSWAP)
+ *   0x06A2 : ecdh_scalarmul()  -> X-only Montgomery ladder on 61-bit toy curve (NOT standard X25519)
+ *   0x08DA : ecdh_test()       -> Full Alice <-> Bob key agreement on 61-bit Montgomery toy curve
+ *   0x091C : sram_scrub()      -> Explicit software zeroization of secret SRAM workspaces & stack frames
+ *
+ * Security Scope / 安全边界说明:
+ *   Educational & ISA-verification reference only — NOT production cryptography.
+ *   RSA-62 and the 61-bit Montgomery curve (p=2^61-1) are scaled-down toy parameters;
+ *   hw_trng16() here is a deterministic stub; physical constant-time resistance requires silicon verification.
  *
  * Host Compilation & Self-Test / 可直接在 PC 上用 GCC/Clang 编译运行校验标准向量:
  *   gcc -O2 -Wall -Wextra -std=c99 examples/crypto_suite_ref.c -o crypto_ref && ./crypto_ref
@@ -154,8 +160,15 @@ static uint16_t OUT_ECDH_ALICE[4];     /* @ 0x8080 (Ghidra: CRYPTO_OUT_ECDH) */
 static uint16_t OUT_ECDH_BOB[4];       /* @ 0x8088 */
 static uint16_t OUT_TRNG;              /* @ 0x8090 */
 
+/* Explicit volatile buffer scrub (mirrors `sram_scrub @ 0x091C` in assembly)
+ * 显式易失性内存擦除（对应汇编中的 sram_scrub，防止编译器优化掉敏感缓冲区清零） */
+static void secure_scrub(void *ptr, size_t n) {
+    volatile uint8_t *p = (volatile uint8_t *)ptr;
+    while (n--) *p++ = 0;
+}
+
 /* =========================================================================
- * MODULE 1 (Ghidra: FUN_001a / IDA: sub_1A): AES-128 Block Encryption
+ * MODULE 1 (Ghidra: FUN_001c / IDA: sub_1C): AES-128 Block Encryption
  * 模块一：AES-128 完整 10 轮加密与密钥扩展
  * ========================================================================= */
 static void aes128_test(void)
@@ -233,8 +246,10 @@ static void aes128_test(void)
         }
     }
 
-    /* 1.5 Copy Ciphertext -> OUT_AES @ 0x8000 */
+    /* 1.5 Copy Ciphertext -> OUT_AES @ 0x8000, then scrub secret round keys */
     memcpy(OUT_AES, state, 16);
+    secure_scrub(state, sizeof(state));
+    secure_scrub(rk_bytes, sizeof(rk_bytes));
 }
 
 /* =========================================================================

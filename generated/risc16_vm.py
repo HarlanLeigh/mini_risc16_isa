@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""AUTO-GENERATED MiniRisc16 v2.0 Reference Secure-Element Virtual Machine.
-自动生成的 MiniRisc16 v2.0 安全芯片参考虚拟机（用于执行并验证加密固件）。
+"""AUTO-GENERATED MiniRisc16 ISA v2.0 Instruction-Level Functional Reference VM.
+自动生成的 MiniRisc16 ISA v2.0 指令级功能参考虚拟机（非周期精确硬件仿真器）。
 
-Implements exact architectural semantics for all 59 instructions:
-完整实现全部 59 条指令的精确硬件语义：
-  - 64 KB unified address space (ROM + RAM + MMIO) / 64 KB 统一地址空间
-  - Multi-precision carry/borrow ALU & 16x16->32 MULU/MACU / 多精度加减与 32 位宽乘法
-  - FIPS-197 AES S-Box / InvS-Box / xtime / GF(2^8) multiply / 硬件 AES 与有限域指令
-  - FIPS 180-4 SHA-256 Sigma0/Sigma1/sigma0/sigma1 / 硬件 SHA-256 压缩与扩展原语
-  - Constant-time CSWAP, hardware TRNG, atomic ZEROIZE / 抗侧信道与安全清零原语
+Scope & Limitations / 模型定位与边界:
+  - Functional instruction-stepping emulator (counts executed instructions, NOT clock cycles).
+    指令级功能仿真器（仅统计执行指令条数，不包含流水线或硬件时钟周期模型）。
+  - `TRNG` is backed by Python's seeded `random.Random` PRNG for deterministic tests (NOT a real hardware TRNG).
+    `TRNG` 由 Python 带种子伪随机数生成器模拟，仅用于可复现测试，非真实物理熵源。
+  - `CSWAP` models branchless functional swap semantics; physical constant-time/side-channel safety requires RTL & silicon verification.
+    `CSWAP` 仅做功能级无分支语义建模，不能证明物理硬件抗侧信道能力。
+  - `ZEROIZE` wipes architectural registers (R0..R7, HI) and flags only; firmware must explicitly scrub SRAM/stack buffers.
+    `ZEROIZE` 仅清零架构寄存器与标志位，不会自动擦除 SRAM 与栈中的敏感数据副本。
 """
 import random
 import struct

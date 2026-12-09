@@ -175,7 +175,7 @@ rel8_tgt:  target is rel8  [ target = (inst_next + (rel8 * 2)) & 0xffff; ]  { ex
     rd = ((rs & 0x00ff) << 8) | (rs >> 8);
 }
 
-# CSWAP: Constant-time swap(rd, rs) if C != 0
+# CSWAP: Branchless architectural swap(rd, rs) if C != 0 (hardware timing requires RTL verification)
 :CSWAP rd, rs is op=0x0 & b4_5=0x0 & subop=0xd & rd & rs {
     if (C == 0) goto <no_swap>;
     local tmp:2 = rd;
@@ -268,7 +268,7 @@ rel8_tgt:  target is rel8  [ target = (inst_next + (rel8 * 2)) & 0xffff; ]  { ex
     cpu_halt();
 }
 
-# ZEROIZE: Atomically wipe R0-R7, HI & flags (anti-key-leakage)
+# ZEROIZE: Clear R0-R7, HI & flags (registers only; does NOT scrub SRAM/stack)
 :ZEROIZE is op=0x5 & b4_11=0x0 & subop=0x5 {
     R0 = 0; R1 = 0; R2 = 0; R3 = 0;
     R4 = 0; R5 = 0; R6 = 0; R7 = 0;
@@ -305,7 +305,7 @@ rel8_tgt:  target is rel8  [ target = (inst_next + (rel8 * 2)) & 0xffff; ]  { ex
     SP = rs;
 }
 
-# TRNG: rd = hw_trng16()
+# TRNG: rd = hw_trng16() (architectural TRNG op; seeded PRNG stub in reference VM)
 :TRNG rd is op=0x5 & b6_8=0x0 & b4_5=0x0 & subop=0xc & rd {
     rd = hw_trng16();
 }

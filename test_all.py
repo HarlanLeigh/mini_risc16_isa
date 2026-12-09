@@ -2,25 +2,21 @@
 """End-to-End Automated Verification Suite for MiniRisc16 v2.0 Crypto ISA Toolchain.
 MiniRisc16 v2.0 密码安全指令集工具链端到端自动化验证套件。
 
-Verification Coverage / 验证覆盖范围:
-  [Suite 1/6] Complex Crypto Firmware (AES-128 + SHA-256 + RSA-62 + ECDH) Assemble ->
-              2-Pass Symbolizing Disassemble -> Re-assemble 100% Bit-Exact Round-Trip.
-              复杂密码固件（AES/SHA-256/RSA/ECDH）汇编 -> 两遍符号反汇编 -> 重汇编 100% 比特级一致。
-  [Suite 2/6] Reference Crypto VM Execution & Standard Test Vector Verification:
-              - AES-128 (FIPS-197 Appendix B)
-              - SHA-256 "abc" (FIPS 180-4)
-              - RSA-62 Encrypt/Decrypt Round-Trip (4-limb multi-precision)
-              - ECDH Constant-Time Montgomery Ladder (CSWAP + Mersenne p=2^61-1)
-              - Hardware TRNG, ZEROIZE anti-leakage wipe, HALT, AESISBOX & GFMUL unit tests
-              在参考虚拟机上完整执行 demo.bin，逐比特校验全部四大密码算法标准测试向量。
-  [Suite 3/6] Exhaustive 65,536-Word 16-bit Encoding Space Parity (38,486 valid / 27,050 invalid).
-              穷举全部 65,536 个 16 位编码字，验证解码与重编码 0 冲突、0 偏差。
-  [Suite 4/6] 4,000-Case Randomized Fuzzing across all 59 Instructions & Operand Boundaries.
-              覆盖全部 59 条指令的 4,000 组随机边界值往返模糊测试。
-  [Suite 5/6] Strict Ghidra SLEIGH (.slaspec) & XML (.ldefs/.pspec/.cspec) Structural Linter.
-              严格静态检查 Ghidra SLEIGH 语法与 XML 规范（防范常见 SleighCompile 陷阱）。
-  [Suite 6/6] Strict IDAPython processor_t Verification across ALL 1,165 Crypto Firmware Instructions.
-              使用严格 IDA 内核模拟器逐条交叉比对 demo.bin 全部代码指令的助记符、操作数宽度与交叉引用。
+Verification Coverage & Boundaries / 验证覆盖范围与边界声明:
+  [Suite 1/6] Firmware Round-Trip + Alignment/Trailing-Byte Boundary Tests:
+              Assemble examples/crypto_suite.asm -> generated/demo.bin -> 2-Pass Disassemble ->
+              Re-assemble 100% bit-exact, PLUS odd-address rejection, `.align 2`, and odd tail `.byte`.
+  [Suite 2/6] Instruction-Level Functional VM Execution & Golden Vectors + SRAM Scrubbing:
+              - AES-128 (FIPS-197 Appendix B), SHA-256 "abc" (FIPS 180-4)
+              - RSA-62 scaled-down multi-limb demo & 61-bit Montgomery toy-curve ECDH
+              - Seeded PRNG stub for TRNG, sram_scrub (1,152 B SRAM + 112 B stack zeroed), ZEROIZE, HALT
+              - Unit tests for AESISBOX & GFMUL
+  [Suite 3/6] Exhaustive 65,536-Word Encoding Space Parity (decoder injectivity: 38,486 valid / 27,050 reserved).
+  [Suite 4/6] 4,000-Case Randomized Instruction Round-Trip Fuzzing across all 59 ops.
+  [Suite 5/6] Offline Ghidra SLEIGH & XML Static Structural Linter (text/XML checks; live Ghidra 12.2
+              sleigh.bat & C++ Decompiler verification is documented separately in CHANGELOG.md).
+  [Suite 6/6] Offline IDAPython processor_t Mock Verification across all code instructions in demo.bin
+              (Python mock; live IDA Pro 9.5 verification is documented separately in CHANGELOG.md).
 """
 import random
 import re
@@ -65,7 +61,7 @@ def test_crypto_firmware_roundtrip():
     # 传入关键入口符号，模拟逆向工程中标注主函数与算法模块的场景
     init_labels = {
         syms[k]: k for k in (
-            "main", "aes128_test", "sha256_test", "rsa62_test", "ecdh_test",
+            "main", "aes128_test", "sha256_test", "rsa62_test", "ecdh_test", "sram_scrub",
             "bn_mul_raw", "bn_mul_mod", "bn_mul_mod_p61", "bn_modexp", "bn_cswap4",
             "ecdh_scalarmul", "RODATA_START",
         ) if k in syms
@@ -77,11 +73,37 @@ def test_crypto_firmware_roundtrip():
     # Strip "  XXXX: YYYY    " address/machine-code prefix to re-assemble pure listing!
     # 剥离地址与机器码前缀，将纯反汇编文本送回汇编器做闭环重汇编检验
     reasm_src = "\n".join(
-        ln if ln.endswith(":") else ln.split("    ", 1)[1]
+        ln if ln.endswith(":") else ln.split("    ", 1)[1].strip()
         for ln in lines
     )
     bin2 = T.assemble(reasm_src, base_pc=0x0000)
     assert bin1 == bin2, "Crypto demo.bin Assemble -> Disassemble -> Re-assemble mismatch!"
+
+    # --- Alignment & Odd Trailing-Byte Boundary Tests / 2 字节对齐与奇数尾字节边界测试 ---
+    # (a) Instruction at odd address after odd-length .byte MUST raise ValueError
+    try:
+        T.assemble(".byte 0xAA\nNOP")
+        raise AssertionError("Assembler failed to reject instruction at unaligned odd address!")
+    except ValueError as exc:
+        assert "unaligned odd address" in str(exc)
+
+    # (b) .word at odd address after .org 0x0001 MUST raise ValueError
+    try:
+        T.assemble(".org 0x0001\n.word 0x1234")
+        raise AssertionError("Assembler failed to reject .word at unaligned odd address!")
+    except ValueError as exc:
+        assert "unaligned odd address" in str(exc)
+
+    # (c) Explicit .align 2 pads 1 zero byte before next instruction cleanly
+    aligned_bin = T.assemble(".byte 0xAA\n.align 2\nNOP")
+    assert aligned_bin == b"\xAA\x00\x00\x50", f"Unexpected .align 2 output: {aligned_bin.hex()}"
+
+    # (d) Odd-length binary preserves trailing byte as `.byte 0xXX` and round-trips losslessly
+    odd_bin = b"\x00\x50\xAB"  # NOP (0x5000) + trailing odd byte 0xAB
+    odd_lines, _, _ = T.disassemble_2pass(odd_bin, base_pc=0x0000, code_end=2)
+    assert any(".byte 0xAB" in ln for ln in odd_lines), f"Trailing odd byte dropped: {odd_lines}"
+    odd_reasm = "\n".join(ln if ln.endswith(":") else ln.split("    ", 1)[1].strip() for ln in odd_lines)
+    assert T.assemble(odd_reasm) == odd_bin, "Odd-length binary round-trip mismatch!"
 
     # Count distinct opcodes exercised in the executable code section
     # 统计密码固件代码段覆盖的不同指令种类数
@@ -89,9 +111,10 @@ def test_crypto_firmware_roundtrip():
     n_code_insns = code_end // 2
     n_rodata_bytes = len(bin1) - code_end
 
-    print(f"[PASS 1/6] Crypto Firmware (demo.bin) Assemble -> 2-Pass Disassemble -> Re-assemble 100% bit-exact:")
+    print(f"[PASS 1/6] Firmware Round-Trip + Alignment/Odd-Byte Boundary Tests (100% bit-exact):")
     print(f"           Size = {len(bin1)} bytes (Code: {code_end} B / {n_code_insns} insns, RODATA: {n_rodata_bytes} B)")
     print(f"           Unique ISA opcodes exercised in demo.bin: {len(used_mnems)}/{len(T.OPS)} ({', '.join(sorted(used_mnems))})")
+    print(f"           Alignment guards (.align 2, odd-PC reject, odd tail .byte round-trip): [OK]")
     return bin1, code_end, syms
 
 
@@ -133,9 +156,11 @@ def test_crypto_vm_golden_vectors(demo_bin: bytes):
         f"ECDH shared secret mismatch: A=0x{got_ecdh_a:016X}, B=0x{got_ecdh_b:016X}, exp=0x{EXP_ECDH_SS:016X}"
     )
 
-    # 5. Verify TRNG output & ZEROIZE anti-key-leakage architectural state
+    # 5. Verify TRNG stub output, SRAM/stack scrubbing (sram_scrub) & register ZEROIZE
     got_trng = struct.unpack_from("<H", vm.mem, 0x8090)[0]
-    assert got_trng != 0, "Hardware TRNG returned 0!"
+    assert got_trng != 0, "TRNG PRNG stub returned 0!"
+    assert all(b == 0 for b in vm.mem[0x8100:0x8580]), "sram_scrub failed to wipe secret SRAM (0x8100..0x857F)!"
+    assert all(b == 0 for b in vm.mem[0xEF80:0xEFF0]), "sram_scrub failed to wipe call stack frames (0xEF80..0xEFEF)!"
     assert vm.r == [0] * 8 and vm.hi == 0, f"ZEROIZE failed to wipe registers: R={vm.r}, HI={vm.hi}"
     assert (vm.z, vm.c, vm.n, vm.v) == (0, 0, 0, 0), "ZEROIZE failed to clear status flags!"
 
@@ -154,12 +179,12 @@ def test_crypto_vm_golden_vectors(demo_bin: bytes):
     assert uvm.r[2] == 0x53CA, f"AESISBOX(AESSBOX(0x53CA)) failed: 0x{uvm.r[2]:04X}"
     assert uvm.r[3] == 0x00C1, f"GFMUL(0x57, 0x83) failed: 0x{uvm.r[3]:04X} != 0x00C1"
 
-    print(f"[PASS 2/6] Reference Crypto VM Execution & Golden Vectors PASSED ({steps:,} insns in {dt:.2f}s):")
-    print(f"           AES-128 (FIPS-197) : {got_aes.hex()}  [OK]")
-    print(f"           SHA-256 ('abc')    : {got_sha.hex()}  [OK]")
-    print(f"           RSA-62 Enc / Dec   : 0x{got_rsa_enc:016X} -> 0x{got_rsa_dec:016X}  [OK]")
-    print(f"           ECDH (Alice == Bob): 0x{got_ecdh_a:016X} (PK_A=0x{got_alice_pk:016X}, PK_B=0x{got_bob_pk:016X})  [OK]")
-    print(f"           TRNG / ZEROIZE     : TRNG=0x{got_trng:04X}, all regs & flags wiped to 0, AESISBOX & GFMUL [OK]")
+    print(f"[PASS 2/6] Functional Reference VM Execution & Golden Vectors PASSED ({steps:,} insns in {dt:.2f}s):")
+    print(f"           AES-128 (FIPS-197)         : {got_aes.hex()}  [OK]")
+    print(f"           SHA-256 ('abc', FIPS 180-4): {got_sha.hex()}  [OK]")
+    print(f"           RSA-62 (educational demo)  : 0x{got_rsa_enc:016X} -> 0x{got_rsa_dec:016X}  [OK]")
+    print(f"           ECDH (61-bit toy curve)    : 0x{got_ecdh_a:016X} (PK_A=0x{got_alice_pk:016X}, PK_B=0x{got_bob_pk:016X})  [OK]")
+    print(f"           Key Hygiene & Unit Ops     : TRNG_stub=0x{got_trng:04X}, 1,264 B SRAM+stack scrubbed, ZEROIZE, AESISBOX & GFMUL [OK]")
 
 
 def test_exhaustive_65536_space():
@@ -244,7 +269,7 @@ def test_sleigh_and_xml_strict():
     assert pspec.find("./programcounter").attrib["register"] == "PC"
     assert cspec.find("./stackpointer").attrib["register"] == "SP"
     assert cspec.find("./global/range").attrib["space"] == "ram"
-    print("[PASS 5/6] Ghidra SLEIGH & XML strict structural linter passed (14 pcodeops, 0 SleighCompile pitfalls)")
+    print("[PASS 5/6] Offline Ghidra SLEIGH & XML static structural linter passed (4 ASCII files, 14 pcodeops)")
 
 
 def test_ida_proc_strict(demo_bin: bytes, code_end: int):
@@ -359,7 +384,7 @@ def test_ida_proc_strict(demo_bin: bytes, code_end: int):
     # Undefined opcode (0xFFFF) MUST return 0!
     bad = MockInsn(0, b"\xFF\xFF")
     assert proc.notify_ana(bad) == 0, "Undefined opcode must return 0!"
-    print(f"[PASS 6/6] Strict IDAPython processor_t verified across all {code_end // 2} crypto firmware insns + invalid opcode")
+    print(f"[PASS 6/6] Offline IDAPython processor_t mock verified across all {code_end // 2} crypto firmware insns + invalid opcode")
 
 
 if __name__ == "__main__":
@@ -369,4 +394,4 @@ if __name__ == "__main__":
     test_random_fuzz()
     test_sleigh_and_xml_strict()
     test_ida_proc_strict(demo_bin, code_end)
-    print("\nALL 6 VERIFICATION SUITES PASSED! (MiniRisc16 v2.0 Crypto ISA 100% Verified)")
+    print("\nALL 6 AUTOMATED VERIFICATION SUITES PASSED! (MiniRisc16 ISA v2.0 / Release v2.0.2)")

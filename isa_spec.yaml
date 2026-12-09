@@ -6,8 +6,8 @@
 #   One YAML spec automatically drives / 一份 YAML 规范同步生成四大后端:
 #   1. Standalone Python Assembler + 2-Pass Disassembler (generated/risc16_tool.py)
 #      独立 Python 汇编器 + 两遍符号化反汇编器
-#   2. Cycle-accurate Python Reference VM (generated/risc16_vm.py)
-#      用于验证 AES-128 / SHA-256 / RSA / ECDH 标准测试向量的参考虚拟机
+#   2. Instruction-level functional Python Reference VM (generated/risc16_vm.py)
+#      指令级功能参考虚拟机（用于验证 AES-128 / SHA-256 / RSA-62 / 教学 ECDH 固件逻辑，非周期精确模型）
 #   3. SleighCompile-compliant Ghidra Processor Module (generated/ghidra/MiniRisc16.*)
 #      严格合规的 Ghidra SLEIGH 处理器模块（含 P-Code 反编译与密码内建算子）
 #   4. Self-contained IDAPython processor_t Module (generated/ida/mini_risc16_proc.py)
@@ -130,8 +130,8 @@ token:
     - {name: rel12,  lo: 0,  hi: 11, signed: true, scale: 2}
 
 # =============================================================================
-# Instruction Table (49 Instructions, 0 Collisions across 65,536 words)
-# 指令编码总表（49 条指令，65,536 全空间 0 冲突）
+# Instruction Table (59 Instructions, 0 Collisions across 65,536 words)
+# 指令编码总表（59 条指令，65,536 全空间 0 冲突）
 # =============================================================================
 ops:
   # ---------------------------------------------------------------------------
@@ -283,7 +283,7 @@ ops:
     fmt: RR
     fixed: {op: 0x0, b4_5: 0x0, subop: 0xD}
     flow: normal
-    doc: "Constant-time swap(rd, rs) if C != 0 / 恒定时间条件交换（ECDH 抗侧信道）"
+    doc: "Branchless architectural swap(rd, rs) if C != 0 (hardware timing requires RTL verification) / 无分支条件交换（指令级语义建模）"
     sleigh: |
       if (C == 0) goto <no_swap>;
       local tmp:2 = rd;
@@ -432,7 +432,7 @@ ops:
     fmt: NONE
     fixed: {op: 0x5, b4_11: 0x00, subop: 0x5}
     flow: normal
-    doc: "Atomically wipe R0-R7, HI & flags (anti-key-leakage) / 原子清零寄存器防密钥残留"
+    doc: "Clear R0-R7, HI & flags (registers only; does NOT scrub SRAM/stack) / 清零寄存器与标志位（不含 SRAM 与栈，需配合软件擦除）"
     sleigh: |
       R0 = 0; R1 = 0; R2 = 0; R3 = 0;
       R4 = 0; R5 = 0; R6 = 0; R7 = 0;
@@ -484,7 +484,7 @@ ops:
     fmt: R_DST
     fixed: {op: 0x5, b6_8: 0x0, b4_5: 0x0, subop: 0xC}
     flow: normal
-    doc: "rd = hw_trng16() / 读取硬件真随机数（密钥生成/掩码抗侧信道）"
+    doc: "rd = hw_trng16() (architectural TRNG op; seeded PRNG stub in reference VM) / 读取随机源接口（参考虚拟机中为确定性测试伪随机桩）"
     sleigh: "rd = hw_trng16();"
 
   - mnem: JALR

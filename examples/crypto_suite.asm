@@ -2,18 +2,18 @@
 ; MiniRisc16 v2.0 — Complete Secure-Element Cryptographic Firmware Suite
 ; MiniRisc16 v2.0 — 完整安全芯片密码算法固件实战示例（生成 generated/demo.bin）
 ; =============================================================================
-; Algorithms implemented & verified against standard test vectors:
-; 本固件在自研 16 位 Crypto-RISC 指令集上完整实现并验证四大现代密码算法：
+; Algorithms implemented (educational & ISA-verification firmware, NOT production crypto):
+; 本固件用于验证自研 16 位 Crypto-RISC 指令集与逆向工具链（教学演示参数，非生产密码库）：
 ;   1. AES-128 Block Encryption  (FIPS-197 Appendix B)     -> SRAM 0x8000 (16 B)
 ;      AES-128 完整 10 轮加密与密钥扩展（AESSBOX / AESXTIME）
 ;   2. SHA-256 Hash of "abc"     (FIPS 180-4 Official)     -> SRAM 0x8020 (32 B)
 ;      SHA-256 完整 64 轮消息扩展与压缩（SHA256S0/S1/W0/W1 / ADC / BSWAP）
-;   3. RSA 62-bit Multi-Limb ModExp (Encrypt + Decrypt)    -> SRAM 0x8060 (16 B)
-;      RSA 4-Limb 多精度大数乘法与模幂（MULU / MACU / ADC / SBC）
-;   4. ECDH Constant-Time Montgomery Ladder (Alice & Bob)  -> SRAM 0x8080 (16 B)
-;      ECDH 恒定时间蒙哥马利阶梯密钥协商（CSWAP 抗侧信道 + 费马小定理求逆）
-;   5. Security Hygiene: TRNG sample -> 0x8090, then atomic ZEROIZE + HALT
-;      安全收尾：读取硬件真随机数后执行 ZEROIZE 原子清零全部寄存器并停机
+;   3. RSA-62 Educational Multi-Limb ModExp (Encrypt/Dec)  -> SRAM 0x8060 (16 B)
+;      RSA-62 缩微教学多精度大数乘法与模幂（仅验证 4-Limb 算法链路，非 2048-bit 生产 RSA）
+;   4. ECDH 61-bit Montgomery Toy Curve (Alice & Bob)      -> SRAM 0x8080 (16 B)
+;      基于梅森素数 p=2^61-1 的 61 位蒙哥马利教学曲线（采用 X-only 阶梯算法与 CSWAP，非标准 X25519）
+;   5. Security Hygiene: TRNG -> 0x8090, sram_scrub (wipe secret SRAM & stack), ZEROIZE + HALT
+;      安全收尾：采样随机源 -> 软件擦除 SRAM 密钥与栈帧（sram_scrub）-> ZEROIZE 清寄存器 -> HALT
 ;
 ; SRAM Workspace Map / 内存工作区规划:
 ;   0x8000..0x800F : OUT_AES        (16 B)  AES-128 ciphertext
@@ -41,12 +41,16 @@ main:
     CALL rsa62_test         ; [3] Run RSA Encrypt & Decrypt -> 0x8060, 0x8068
     CALL ecdh_test          ; [4] Run Constant-Time ECDH Alice & Bob -> 0x8080, 0x8088
 
-    ; Sample hardware TRNG to prove entropy peripheral works / 采样硬件真随机数
+    ; Sample TRNG interface (deterministic seeded PRNG stub in reference VM)
     TRNG R0
     LI   R1, 0x8090
     ST   [R1], R0
 
-    ; Security Hygiene: wipe all secret intermediates before halting / 停机前原子清零寄存器
+    ; Security Hygiene (2-Layer Key Wipe):
+    ;   (1) sram_scrub: explicitly zeroize secret SRAM workspaces (AES RK, SHA-256 W, BigInt/ECDH) & stack
+    ;   (2) ZEROIZE   : clear architectural registers (R0..R7, HI) & flags
+    ; 双层密钥卫生收尾：先软件擦除 SRAM 密钥缓冲区与栈帧，再用 ZEROIZE 清零架构寄存器与标志位
+    CALL sram_scrub
     ZEROIZE
     HALT
 
@@ -1340,6 +1344,36 @@ ecdh_test:
 
     POP  R0
     MTLR R0
+    RET
+
+; =============================================================================
+; MODULE 6: Secret SRAM & Stack Frame Scrubbing (Leaf Function — No Stack Push!)
+; 模块六：敏感 SRAM 密钥区与栈帧显式清零（叶子函数，演示配合 ZEROIZE 消除内存残留）
+; Wipes:
+;   - 0x8100..0x857F (1,152 B = 576 words): AES RK[0..10], SHA-256 W/state, BigInt/RSA & ECDH ladder
+;   - 0xEF80..0xEFEF (  112 B =  56 words): Active call stack frames below SP=0xEFF0
+; Preserves:
+;   - 0x8000..0x8091 (public test outputs) and 0x8580..0x858F (Alice_PK / Bob_PK)
+; =============================================================================
+sram_scrub:
+    MOVI R0, #0
+    ; 1. Wipe secret crypto workspaces 0x8100..0x857F (576 x 2B = 1152 B)
+    LI   R1, 0x8100
+    LI   R2, 576
+scrub_ws_loop:
+    ST   [R1], R0
+    ADDI R1, #2
+    ADDI R2, #-1
+    BNE  scrub_ws_loop
+
+    ; 2. Wipe call stack frames 0xEF80..0xEFEF (56 x 2B = 112 B)
+    LI   R1, 0xEF80
+    MOVI R2, #56
+scrub_stk_loop:
+    ST   [R1], R0
+    ADDI R1, #2
+    ADDI R2, #-1
+    BNE  scrub_stk_loop
     RET
 
 ; =============================================================================

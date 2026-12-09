@@ -1,6 +1,6 @@
 # MiniRisc16 v2.0 芯片安全指令集与机器码速查手册（中文版）
 
-> **独立中文参考手册**：本文档为与 `isa_spec.yaml`（MiniRisc16 v2.0）严格对齐的独立中文指令集与机器码速查文档，所有位域掩码、二进制编码模式与机器码示例均与 Python 解码器、参考虚拟机、Ghidra SLEIGH 及 IDA Pro 处理器模块 **100% 逐比特一致**。
+> **独立中文参考手册（对应 ISA Spec 2.0 / Release v2.0.2）**：本文档为与 `isa_spec.yaml` 严格对齐的独立中文指令集与机器码速查文档，适用于教学与固件逆向学习（非商用安全芯片硬件手册）。所有位域掩码、二进制编码模式与机器码示例均与 Python 解码器、功能参考虚拟机、Ghidra SLEIGH 及 IDA Pro 处理器模块一致。
 
 ---
 
@@ -87,7 +87,7 @@ RI_SH4 [   op=C    |    rd    |  sh_op   |  0 0  |    imm4    ]  SHL / SHR / SAR
 | **`MACU`** | Unsigned Multiply-Accumulate | `MACU Rd, Rs` | `0000 ddds ss00 1010` | `0xF03F / 0x000A` | `MACU R1, R2` → `0x028A` (`8A 02`) | (HI, rd) = uint16(rd) * uint16(rs) + uint16(HI) / 无符号乘加（大数内层循环核心） |
 | **`NOT`** | Bitwise NOT | `NOT Rd, Rs` | `0000 ddds ss00 1011` | `0xF03F / 0x000B` | `NOT R1, R2` → `0x028B` (`8B 02`) | rd = ~rs / 按位取反（SHA-256 Ch 函数所需） |
 | **`BSWAP`** | Byte Swap (Endian) | `BSWAP Rd, Rs` | `0000 ddds ss00 1100` | `0xF03F / 0x000C` | `BSWAP R1, R2` → `0x028C` (`8C 02`) | rd = swap_bytes(rs) / 16 位高低字节交换（大端 SHA-256 转换） |
-| **`CSWAP`** | Constant-Time Conditional Swap | `CSWAP Rd, Rs` | `0000 ddds ss00 1101` | `0xF03F / 0x000D` | `CSWAP R1, R2` → `0x028D` (`8D 02`) | Constant-time swap(rd, rs) if C != 0 / 恒定时间条件交换（ECDH 抗侧信道） |
+| **`CSWAP`** | Branchless Conditional Swap | `CSWAP Rd, Rs` | `0000 ddds ss00 1101` | `0xF03F / 0x000D` | `CSWAP R1, R2` → `0x028D` (`8D 02`) | 无分支条件交换（当 `C!=0` 交换 `rd, rs`；物理恒定时间需硬件 RTL 验证） |
 | **`SHLR`** | Shift Left by Register | `SHLR Rd, Rs` | `0000 ddds ss00 1110` | `0xF03F / 0x000E` | `SHLR R1, R2` → `0x028E` (`8E 02`) | rd = rd << (rs & 15) / 寄存器控制逻辑左移 |
 | **`SHRR`** | Shift Right Logical by Register | `SHRR Rd, Rs` | `0000 ddds ss00 1111` | `0xF03F / 0x000F` | `SHRR R1, R2` → `0x028F` (`8F 02`) | rd = rd >> (rs & 15) (logical) / 寄存器控制逻辑右移 |
 
@@ -117,14 +117,14 @@ RI_SH4 [   op=C    |    rd    |  sh_op   |  0 0  |    imm4    ]  SHL / SHR / SAR
 | **`POP`** | Pop Register from Stack | `POP Rd` | `0101 ddd0 0000 0010` | `0xF1FF / 0x5002` | `POP R4` → `0x5802` (`02 58`) | rd = *(uint16*)SP; SP += 2 / 出栈 |
 | **`RET`** | Return (PC = LR) | `RET` | `0101 0000 0000 0011` | `0xFFFF / 0x5003` | `RET` → `0x5003` (`03 50`) | PC = LR / 函数返回 |
 | **`HALT`** | Halt Processor | `HALT` | `0101 0000 0000 0100` | `0xFFFF / 0x5004` | `HALT` → `0x5004` (`04 50`) | Halt processor cleanly / 停机指令 |
-| **`ZEROIZE`** | Atomic Register & Flag Zeroize | `ZEROIZE` | `0101 0000 0000 0101` | `0xFFFF / 0x5005` | `ZEROIZE` → `0x5005` (`05 50`) | Atomically wipe R0-R7, HI & flags (anti-key-leakage) / 原子清零寄存器防密钥残留 |
+| **`ZEROIZE`** | Register & Flag Zeroize | `ZEROIZE` | `0101 0000 0000 0101` | `0xFFFF / 0x5005` | `ZEROIZE` → `0x5005` (`05 50`) | 清零 `R0-R7`、`HI` 与标志位（不自动擦除 SRAM/栈，需配合 `sram_scrub` 等软件清零） |
 | **`MFHI`** | Move From HI Register | `MFHI Rd` | `0101 ddd0 0000 0110` | `0xF1FF / 0x5006` | `MFHI R4` → `0x5806` (`06 58`) | rd = HI / 读取乘法高位或密码辅助寄存器 HI |
 | **`MTHI`** | Move To HI Register | `MTHI Rs` | `0101 000s ss00 0111` | `0xFE3F / 0x5007` | `MTHI R4` → `0x5107` (`07 51`) | HI = rs / 写入 HI 寄存器（供 MACU 累加入参） |
 | **`MFLR`** | Move From Link Register (LR) | `MFLR Rd` | `0101 ddd0 0000 1000` | `0xF1FF / 0x5008` | `MFLR R4` → `0x5808` (`08 58`) | rd = LR / 读取返回地址寄存器 LR（供嵌套调用压栈） |
 | **`MTLR`** | Move To Link Register (LR) | `MTLR Rs` | `0101 000s ss00 1001` | `0xFE3F / 0x5009` | `MTLR R4` → `0x5109` (`09 51`) | LR = rs / 恢复返回地址寄存器 LR |
 | **`MFSP`** | Move From Stack Pointer (SP) | `MFSP Rd` | `0101 ddd0 0000 1010` | `0xF1FF / 0x500A` | `MFSP R4` → `0x580A` (`0A 58`) | rd = SP / 读取栈指针 SP（用于栈帧局部变量寻址） |
 | **`MTSP`** | Move To Stack Pointer (SP) | `MTSP Rs` | `0101 000s ss00 1011` | `0xFE3F / 0x500B` | `MTSP R4` → `0x510B` (`0B 51`) | SP = rs / 设置栈指针 SP |
-| **`TRNG`** | True Random Number Generator Read | `TRNG Rd` | `0101 ddd0 0000 1100` | `0xF1FF / 0x500C` | `TRNG R4` → `0x580C` (`0C 58`) | rd = hw_trng16() / 读取硬件真随机数（密钥生成/掩码抗侧信道） |
+| **`TRNG`** | Random Source Interface Read | `TRNG Rd` | `0101 ddd0 0000 1100` | `0xF1FF / 0x500C` | `TRNG R4` → `0x580C` (`0C 58`) | 读取随机源接口 `hw_trng16()`（参考虚拟机中为带种子伪随机测试桩，非物理真随机源） |
 | **`JALR`** | Jump And Link Register (Indirect Call) | `JALR Rs` | `0101 000s ss00 1101` | `0xFE3F / 0x500D` | `JALR R4` → `0x510D` (`0D 51`) | LR = inst_next; PC = rs / 寄存器间接函数调用 |
 | **`SETC`** | Set Carry Flag (C=1) | `SETC` | `0101 0000 0000 1110` | `0xFFFF / 0x500E` | `SETC` → `0x500E` (`0E 50`) | C = 1 / 置位进位/条件交换标志 C |
 | **`CLRC`** | Clear Carry Flag (C=0) | `CLRC` | `0101 0000 0000 1111` | `0xFFFF / 0x500F` | `CLRC` → `0x500F` (`0F 50`) | C = 0 / 清零进位标志 C（启动多精度 ADC/SBC 链前使用） |
@@ -170,10 +170,11 @@ RI_SH4 [   op=C    |    rd    |  sh_op   |  0 0  |    imm4    ]  SHL / SHR / SAR
 
 | 写法 | 展开方式 / 含义 | 说明 |
 | :--- | :--- | :--- |
-| **`LI Rd, expr`** | 自动展开为两条指令：`MOVI Rd, #(val & 0xFF)` + `MOVHI Rd, #(val >> 8)` | 构造任意 16 位立即数、SRAM 地址或标签地址（如 `LI R1, AES_KEY`） |
-| **`.org 0xXXXX`** | 设置当前汇编位置指针 | 用于将数据表或中断向量定位到指定 ROM 地址 |
-| **`.word v1, v2, ...`** | 写入 16 位小端半字常量 | 如 SHA-256 常量 `K[0..63]`、RSA/ECDH 64 位大数 Limb |
-| **`.byte b1, b2, ...`** | 写入 8 位字节常量（自动 2 字节对齐） | 如 AES-128 密钥、明文、`Rcon` 字节表 |
+| **`LI Rd, expr`** | 自动展开为两条指令：`MOVI Rd, #(val & 0xFF)` + `MOVHI Rd, #(val >> 8)` | 构造任意 16 位立即数、SRAM 地址或标签地址（要求 2 字节对齐） |
+| **`.org 0xXXXX`** | 设置当前汇编位置指针（以 `0x00` 填充间隔） | 用于将数据表或入口定位到指定 ROM 地址 |
+| **`.align N`** | 以 `0x00` 填充至当前地址满足 `pc % N == 0` | 在奇数长度 `.byte` 数据段后恢复 2 字节对齐（如 `.align 2`）再写指令或 `.word` |
+| **`.word v1, v2, ...`** | 写入 16 位小端半字常量（要求当前地址 2 字节对齐，否则报错） | 如 SHA-256 常量 `K[0..63]`、RSA/ECDH 64 位大数 Limb |
+| **`.byte b1, b2, ...`** | 写入精确数量的 8 位字节常量（**不自动填充**；后接代码/半字需显式 `.align 2`） | 如 AES-128 密钥、明文、`Rcon` 字节表 |
 | **`label:` / `; 注释`** | 定义符号标签 / 行尾注释 | 支持前向与后向引用标签 |
 
 ---
@@ -182,11 +183,11 @@ RI_SH4 [   op=C    |    rd    |  sh_op   |  0 0  |    imm4    ]  SHL / SHR / SAR
 
 对着 Ghidra 或 IDA 的字节视图，只需要 3 步就能人工还原任意指令：
 
-1. **示例一：文件字节 `08 58`（`demo.bin` 地址 `0x0452`）**
+1. **示例一：文件字节 `08 58`（`demo.bin` 地址 `0x0454`，`bn_mul_mod` 入口）**
    - 小端拼成 16 位字：`0x5808` = `0101 1000 0000 1000`；
    - 查表：`op = 0101 (0x5)`，`subop = 1000 (0x8)` → **`MFLR Rd`**；
    - 提取 `rd = bits[11:9] = 100 (4)` → **`MFLR R4`**（把链接寄存器 `LR` 读入 `R4`）！
-2. **示例二：文件字节 `01 51`（`demo.bin` 地址 `0x0454`）**
+2. **示例二：文件字节 `01 51`（`demo.bin` 地址 `0x0456`）**
    - 小端拼成 16 位字：`0x5101` = `0101 0001 0000 0001`；
    - 查表：`op = 0101 (0x5)`，`subop = 0001 (0x1)` → **`PUSH Rs`**；
    - 提取 `rs = bits[8:6] = 100 (4)` → **`PUSH R4`**（把 `R4` 压栈）！

@@ -291,7 +291,7 @@ def gen_python_tool(spec, fields_by_name, entries):
 Supported Assembly Directives & Pseudo-ops / 支持的伪指令与数据段指令:
   - Labels       : `label_name:`
   - Comments     : `; ...`
-  - Directives   : `.org 0xXXXX`, `.word v1, v2, ...`, `.byte b1, b2, ...`
+  - Directives   : `.org 0xXXXX`, `.align N`, `.word v1, v2, ...`, `.byte b1, b2, ...`
   - Pseudo-op    : `LI rd, expr` -> expands to `MOVI rd, #(val&0xFF)` + `MOVHI rd, #(val>>8)`
                    (supports 16-bit hex/dec constants AND label addresses / 支持 16 位常量与标签地址)
 """
@@ -402,6 +402,15 @@ def disassemble_2pass(data: bytes, base_pc: int = 0, init_labels=None, code_end:
             lines.append(f"{{labels[pc]}}:")
         txt = format_insn(ins, labels) if ins else f".word 0x{{word:04X}}"
         lines.append(f"  {{pc:04X}}: {{word:04X}}    {{txt}}")
+    # Preserve trailing odd byte explicitly instead of silently dropping it
+    # 若二进制总长度为奇数，显式将末尾 1 字节输出为 .byte 0xXX，避免静默丢弃
+    if len(data) & 1:
+        tail_off = len(data) - 1
+        tail_pc = (base_pc + tail_off) & ADDR_MASK
+        tail_b = data[tail_off]
+        if tail_pc in labels:
+            lines.append(f"{{labels[tail_pc]}}:")
+        lines.append(f"  {{tail_pc:04X}}: {{tail_b:02X}}      .byte 0x{{tail_b:02X}}")
     return lines, decoded, labels
 
 
@@ -475,7 +484,17 @@ def assemble_with_symbols(src: str, base_pc: int = 0):
                 raise ValueError(f"Line {{line_no}}: .org 0x{{new_pc:04X}} < current pc 0x{{pc:04X}}")
             items.append((pc, ".PAD", new_pc - pc, line_no))
             pc = new_pc
+        elif mnem == ".ALIGN":
+            align = int(arg_str, 0)
+            if align <= 0:
+                raise ValueError(f"Line {{line_no}}: .align must be positive, got {{align}}")
+            pad = (-pc) % align
+            if pad:
+                items.append((pc, ".PAD", pad, line_no))
+                pc = (pc + pad) & ADDR_MASK
         elif mnem == ".WORD":
+            if pc & 1:
+                raise ValueError(f"Line {{line_no}}: .word at unaligned odd address 0x{{pc:04X}}; add `.align 2` first")
             toks = [t.strip() for t in arg_str.split(",") if t.strip()]
             items.append((pc, ".WORD", toks, line_no))
             pc = (pc + 2 * len(toks)) & ADDR_MASK
@@ -484,10 +503,14 @@ def assemble_with_symbols(src: str, base_pc: int = 0):
             items.append((pc, ".BYTE", toks, line_no))
             pc = (pc + len(toks)) & ADDR_MASK
         elif mnem == "LI":
+            if pc & 1:
+                raise ValueError(f"Line {{line_no}}: instruction LI at unaligned odd address 0x{{pc:04X}}; add `.align 2` first")
             # Pseudo-instruction: expands to 2 words (MOVI + MOVHI) / 伪指令展开为 2 条原生指令
             items.append((pc, "LI", arg_str, line_no))
             pc = (pc + 4) & ADDR_MASK
         else:
+            if pc & 1:
+                raise ValueError(f"Line {{line_no}}: instruction {{mnem}} at unaligned odd address 0x{{pc:04X}}; add `.align 2` first")
             items.append((pc, mnem, arg_str, line_no))
             pc = (pc + 2) & ADDR_MASK
 
@@ -573,19 +596,21 @@ if __name__ == "__main__":
 
 
 def gen_python_vm(spec):
-    """Generate a bilingual, cycle-counting reference VM to execute real crypto binaries.
-    生成带详细中英文注释的参考 CPU 虚拟机，用于实跑并验证 AES/SHA-256/RSA/ECDH 固件。"""
+    """Generate a bilingual, instruction-level functional reference VM to execute firmware.
+    生成带详细中英文注释的指令级功能参考虚拟机（统计执行指令条数，非硬件周期精确模型）。"""
     code = f'''#!/usr/bin/env python3
-"""AUTO-GENERATED MiniRisc16 v{spec['meta']['version']} Reference Secure-Element Virtual Machine.
-自动生成的 MiniRisc16 v{spec['meta']['version']} 安全芯片参考虚拟机（用于执行并验证加密固件）。
+"""AUTO-GENERATED MiniRisc16 ISA v{spec['meta']['version']} Instruction-Level Functional Reference VM.
+自动生成的 MiniRisc16 ISA v{spec['meta']['version']} 指令级功能参考虚拟机（非周期精确硬件仿真器）。
 
-Implements exact architectural semantics for all 59 instructions:
-完整实现全部 59 条指令的精确硬件语义：
-  - 64 KB unified address space (ROM + RAM + MMIO) / 64 KB 统一地址空间
-  - Multi-precision carry/borrow ALU & 16x16->32 MULU/MACU / 多精度加减与 32 位宽乘法
-  - FIPS-197 AES S-Box / InvS-Box / xtime / GF(2^8) multiply / 硬件 AES 与有限域指令
-  - FIPS 180-4 SHA-256 Sigma0/Sigma1/sigma0/sigma1 / 硬件 SHA-256 压缩与扩展原语
-  - Constant-time CSWAP, hardware TRNG, atomic ZEROIZE / 抗侧信道与安全清零原语
+Scope & Limitations / 模型定位与边界:
+  - Functional instruction-stepping emulator (counts executed instructions, NOT clock cycles).
+    指令级功能仿真器（仅统计执行指令条数，不包含流水线或硬件时钟周期模型）。
+  - `TRNG` is backed by Python's seeded `random.Random` PRNG for deterministic tests (NOT a real hardware TRNG).
+    `TRNG` 由 Python 带种子伪随机数生成器模拟，仅用于可复现测试，非真实物理熵源。
+  - `CSWAP` models branchless functional swap semantics; physical constant-time/side-channel safety requires RTL & silicon verification.
+    `CSWAP` 仅做功能级无分支语义建模，不能证明物理硬件抗侧信道能力。
+  - `ZEROIZE` wipes architectural registers (R0..R7, HI) and flags only; firmware must explicitly scrub SRAM/stack buffers.
+    `ZEROIZE` 仅清零架构寄存器与标志位，不会自动擦除 SRAM 与栈中的敏感数据副本。
 """
 import random
 import struct
